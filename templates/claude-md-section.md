@@ -14,5 +14,6 @@ Large work runs as roles over GitHub Issues with the `agent-pipeline` plugin: `/
 - **`ready-for-agent` means an agent may build it.** The developer checks the brief before building and hands back one that is not ready as `needs-info`; `/agent-pipeline:plan <n>` makes it ready again.
 - **`ready-for-human` is never an agent's**: a check that needs a real device, a native reader, listening or feel, or taste.
 - **`verify-after-deploy`** means merged, and waiting only on a check against the deployed app.
-- **Consult the advisor in developer sessions only**, at decision points. It re-reads the whole transcript on every call.
+- **Developers ask `agent-pipeline:consultant` for a second opinion** when the brief leaves several designs open, or when the same failure comes back twice. It sees only what it is told.
+- **Install the plugin once per machine**; the project's settings enable it but do not install it: `claude plugin marketplace add RyanFilho/agent-pipeline`, then `claude plugin install agent-pipeline@agent-pipeline`.
 - **`/agent-pipeline:implement` is an explicit request** to build, test, commit, push and open a PR.
