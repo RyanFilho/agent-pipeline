@@ -17,7 +17,7 @@ flowchart TB
     plan --> gate{"👤 You approve<br/>the plan?"}
     gate -- "changes" --> plan
     gate -- "yes" --> dev["🛠️ Implement lane<br/>/agent-pipeline:implement n<br/>fresh session, own worktree"]
-    dev -. "consults" .-> advisor{{"💡 Advisor"}}
+    dev -. "when stuck" .-> consultant{{"💡 Consultant"}}
     dev --> pr[("🔀 Draft PR<br/>with evidence")]
     pr --> ci["⚙️ CI"]
     ci --> danger{"🚧 Danger zone<br/>not approved?"}
@@ -38,6 +38,8 @@ claude plugin install agent-pipeline@agent-pipeline
 ```
 
 Or inside a session, run `/plugin marketplace add RyanFilho/agent-pipeline`, then `/plugin install agent-pipeline@agent-pipeline`.
+
+**Each teammate installs it too.** A project that adopted the pipeline enables the plugin in its settings, but Claude Code does not install a plugin because a repository asks for it. Keep the default user scope: it covers every clone and worktree on the machine.
 
 Updates arrive with `/plugin marketplace update agent-pipeline`, or automatically if you turn on auto-update for the marketplace in `/plugin`.
 
@@ -63,6 +65,7 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 | `agent-pipeline:spec-reviewer` | **Reviewer**: acceptance criteria, scope, gates, schema operations | a one-line verdict |
 | `agent-pipeline:code-reviewer` | **Reviewer**: real bugs, broken callers, tests that prove nothing | a one-line verdict |
 | `agent-pipeline:security-reviewer` | **Reviewer**: vulnerabilities the diff introduces | a one-line verdict |
+| `agent-pipeline:consultant` | **Second opinion**: read-only, on Opus, when a developer faces an open design choice or the same failure twice | what to do next, and the evidence |
 | `/agent-pipeline:verify [n…]` | **Verifier**: after a deploy, runs each waiting *Verify after deploy* check against the live app | a closed issue with evidence, or one handed back as `needs-info` |
 | `/agent-pipeline:adopt` | **Setup**: prepares a repository | a PR |
 | danger check script | matches a PR's files against the project's danger zones | `clear`, or the zones it touches |
@@ -95,8 +98,7 @@ It inspects the repository, shows what it found, and asks once for anything it h
 - **`.claude/agent-pipeline.md`**: the repository, merge method, build and test commands, the [workflow settings](#workflow-settings) (with the deployed app and how to read its live commit, when *Verify after deploy* is on), labels (including the ones every issue must carry, which filed follow-ups get too), areas that must not run in parallel, the [danger zones](#danger-zones), and the project's gates. Every pipeline session reads it.
 - **`.claude/settings.json`**:
   - permission allow and deny lists, so the lanes run without prompts but can never push to the default branch or force push
-  - the advisor
-  - the plugin, so teammates get it too
+  - the plugin's marketplace, and the plugin enabled; each teammate still [installs it](#install) once
 - **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on. An existing label with the same role is renamed, so its issues keep it.
 - **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. An optional *Human check* template files `ready-for-human` issues.
 - **`CLAUDE.md`**: the pipeline's rules, plus an exception if the project tells agents not to commit or run tests unless asked. If the file is over about 200 lines, `adopt` offers to split it into path-scoped `.claude/rules/`, and says how many tokens every session pays for it.
@@ -206,7 +208,7 @@ sequenceDiagram
 - **The lead never reads a diff.** The PR body and CI carry the evidence, and each reviewer reads the diff once, in its own context, through one lens.
 - **The plan is the issue, not a file.** Each lane has its own worktree, so a plan file in one does not exist in the next. GitHub is the one place every lane can read.
 - **The PR is a draft until it is approved.** CI needs a PR to run on and reviewers need one to read, so it opens early; marking it ready is the handoff to you.
-- **The advisor sits where it's cheap.** It re-reads the whole transcript on every call, so it belongs in short developer sessions, not in the long lead session.
+- **A second opinion starts fresh.** The consultant sees a short question and the code, not the developer's transcript, so it costs little and does not inherit the developer's assumptions.
 - **Instructions load on demand.** A short `CLAUDE.md`, plus rules scoped to file paths.
 
 ## Guardrails
@@ -250,7 +252,7 @@ sequenceDiagram
 ```text
 .claude-plugin/   plugin.json, marketplace.json
 skills/           drive, plan, implement, verify, adopt
-agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md
+agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, consultant.md
 hooks/            hooks.json, guard-commit.mjs
 scripts/          danger-check.mjs, merge-settings.mjs, split-claude-md.mjs
 templates/        agent-pipeline.md, settings.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,

@@ -68,7 +68,7 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
    node "${CLAUDE_PLUGIN_ROOT}/scripts/merge-settings.mjs" --template "${CLAUDE_PLUGIN_ROOT}/templates/settings.json" --target .claude/settings.json --set MERGE_METHOD=<--merge> --set DEFAULT_BRANCH=<main> --set "BUILD_COMMAND_PREFIX=<prefix>" --set "TEST_COMMAND_PREFIX=<prefix>" --dry-run
    ```
 
-   Show the dry run, then run it again without `--dry-run`. Existing entries are kept, and `advisorModel` is added only if absent. The merge also registers this plugin's marketplace and enables the plugin in the project, so a teammate who clones the repository and trusts the folder gets the plugin too. If the plugin was installed from a fork, change `extraKnownMarketplaces` to point at that fork. If the settings map a type to a branch prefix other than `feat`, `fix`, `chore` or `docs`, add the matching `git push` and `git switch` allow entries by hand. Lanes run with no user in them, so a command missing from the allow list stalls a lane on a prompt nobody sees.
+   Show the dry run, then run it again without `--dry-run`. Existing entries are kept, with one exception: `advisorModel: "opus"`, which older versions of this template added, is removed, because Claude Code's advisor is retired. The merge also declares this plugin's marketplace and enables the plugin in the project, but that does not install it: each teammate installs it once (step 4 puts the commands in the PR). If the plugin was installed from a fork, change `extraKnownMarketplaces` to point at that fork, and use the fork in the install commands in `CLAUDE.md` and the PR. If the settings map a type to a branch prefix other than `feat`, `fix`, `chore` or `docs`, add the matching `git push` and `git switch` allow entries by hand. Lanes run with no user in them, so a command missing from the allow list stalls a lane on a prompt nobody sees.
 3. **Labels.** Once the user agrees:
    - **Rename** each existing label that plays a pipeline role to the pipeline's name, so open issues keep it and no mapping is needed: `gh label edit "<old>" --name "<new>" --description "<text>"`. If the user wants to keep a name (other tools rely on it, say), record a mapping in the settings file instead.
    - **Create** each label still missing: `gh label create "<name>" --color <hex> --description "<text>"`, and the `area:` labels agreed in step 2. Skip `verify-after-deploy` unless that setting is `on`.
@@ -84,7 +84,7 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
    - Write a plan file in your scratchpad (the format is in the header of `${CLAUDE_PLUGIN_ROOT}/scripts/split-claude-md.mjs`). It moves each subsystem's detail into a rule with matching `paths:`, and keeps what every session needs: how to run, build and test, the architecture in brief, conventions, and a table of the rules.
    - Run it with `--dry-run` first, then for real, then check that the result reads well.
 
-   Then append `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md`, adjusted to the project's labels.
+   Then append `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md`, adjusted to the project's labels. If the file already has an *Agent pipeline* section, update that one instead of adding a second: bring in the template's new lines, drop the line about consulting the advisor, and keep the project's own changes.
 6. **CI.** If a workflow deploys or runs the full suite on changes that are only under `.claude/` or docs, show the user the `paths-ignore` lines that would skip it. Add them only if they agree.
 
 The commit guard ships with the plugin's hook, so there is nothing to copy. If the project already has its own commit hook, leave it alone: both can run.
@@ -99,13 +99,21 @@ git push -u origin chore/adopt-agent-pipeline
 gh pr create --base <default> --title "chore: adopt the agent pipeline" --body-file <file>
 ```
 
-The PR body lists what changed and the values that were guessed. Do not merge it; the user does.
+The PR body lists what changed and the values that were guessed, and tells teammates to install the plugin once per machine, because merging the PR does not install it for them:
+
+```bash
+claude plugin marketplace add RyanFilho/agent-pipeline
+claude plugin install agent-pipeline@agent-pipeline
+```
+
+Do not add `--scope project`: that install is per clone, and lanes run in worktrees. Do not merge the PR; the user does.
 
 ## 5. Next steps
 
 Tell the user, in a few lines:
 
 - merge the PR, then work from an up-to-date checkout of the default branch
+- teammates each run the two install commands in the PR, then start a new session
 - `/agent-pipeline:drive <issue number or idea>` in a session at the strongest model and high effort, in the permission mode the lanes should use: it plans the ticket, asks for approval, then builds and reviews it, and stops at a pull request ready to merge
 - `/agent-pipeline:drive` with no argument, to build every issue already labelled `ready-for-agent`
 - `/agent-pipeline:plan <idea>` to plan in conversation instead, or `/agent-pipeline:plan <n> <n>` to make existing issues ready

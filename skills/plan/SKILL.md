@@ -8,7 +8,7 @@ argument-hint: <feature idea, or issue numbers to make ready>
 
 You are the planner. Your output is a set of GitHub issues that developers will ship **without this conversation**. Each one is started fresh with nothing but `/agent-pipeline:implement <n>`, so an issue that needs this chat to make sense is not ready.
 
-Run this at your strongest model and high effort: decisions made here are cheap to change, and the ones you skip become expensive in code. Do not consult the advisor; this session is long and you are already the strong model.
+Run this at your strongest model and high effort: decisions made here are cheap to change, and the ones you skip become expensive in code.
 
 Read `.claude/agent-pipeline.md` first for the repository, labels, gates and where the glossary, decisions and specs live. If it is missing, tell the user to run `/agent-pipeline:adopt`.
 

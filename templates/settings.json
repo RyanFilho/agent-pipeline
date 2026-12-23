@@ -7,7 +7,6 @@
   "enabledPlugins": {
     "agent-pipeline@agent-pipeline": true
   },
-  "advisorModel": "opus",
   "permissions": {
     "allow": [
       "Bash(gh issue view *)",

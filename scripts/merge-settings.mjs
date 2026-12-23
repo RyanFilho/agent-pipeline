@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Merges the pipeline's settings template into a project's .claude/settings.json. Existing keys
-// win (one level deep for objects), permission lists are unioned, and nothing is removed. A
-// placeholder set to an empty value drops every permission entry that uses it.
+// win (one level deep for objects) and permission lists are unioned. Nothing is removed except a
+// RETIRED key that still has the value an older template gave it. A placeholder set to an empty
+// value drops every permission entry that uses it.
 //
 //   node merge-settings.mjs --template <settings.json> --target <.claude/settings.json>
 //        --set MERGE_METHOD=--merge --set DEFAULT_BRANCH=main
@@ -40,7 +41,16 @@ const template = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
 const exists = fs.existsSync(targetPath);
 const target = exists ? JSON.parse(fs.readFileSync(targetPath, 'utf8').replace(/^﻿/, '')) : {};
 
+// Keys older templates added that Claude Code no longer uses, with the value they were given.
+const RETIRED = { advisorModel: 'opus' };
+
 const added = [];
+const removed = [];
+for (const [key, value] of Object.entries(RETIRED)) {
+  if (target[key] !== value) continue;
+  delete target[key];
+  removed.push(`${key}: ${JSON.stringify(value)}`);
+}
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 for (const [key, value] of Object.entries(template)) {
   if (key === 'permissions') continue;
@@ -67,8 +77,9 @@ for (const list of ['allow', 'deny']) {
   if (have.size) target.permissions[list] = [...have];
 }
 
-console.log(added.length ? added.map((a) => `+ ${a}`).join('\n') : 'nothing to add');
-if (dryRun || added.length === 0) process.exit(0);
+const changes = [...removed.map((r) => `- ${r}`), ...added.map((a) => `+ ${a}`)];
+console.log(changes.length ? changes.join('\n') : 'nothing to change');
+if (dryRun || changes.length === 0) process.exit(0);
 fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 fs.writeFileSync(targetPath, JSON.stringify(target, null, 2) + '\n', 'utf8');
 console.log(`${exists ? 'updated' : 'created'} ${targetPath}`);
