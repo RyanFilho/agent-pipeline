@@ -1,8 +1,7 @@
 ---
 name: plan
-description: Act as the agent pipeline's planner - turn a feature idea into a spec and a set of small ready-for-agent GitHub issues, or rework existing issues until an agent can ship each one from its body alone. With a user it interviews them; as a lane started by /agent-pipeline:drive it plans alone and reports. Started as "/agent-pipeline:plan <idea or issue numbers>".
+description: Act as the agent pipeline's planner - turn a feature idea into a spec and a set of small ready-for-agent GitHub issues, or rework existing issues until an agent can ship each one from its body alone. With a user it interviews them; as a lane started by /agent-pipeline:drive it plans alone and reports. Started as "/agent-pipeline:plan <idea or issue numbers>". Use only when the user or a pipeline lead asks for it by name, never on your own judgment.
 argument-hint: <feature idea, or issue numbers to make ready>
-disable-model-invocation: true
 ---
 
 # Plan: $ARGUMENTS

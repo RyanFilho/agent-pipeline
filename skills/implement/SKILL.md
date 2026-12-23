@@ -1,8 +1,7 @@
 ---
 name: implement
-description: Implement one GitHub issue as a pipeline developer - work in an own worktree, check the issue is unclaimed, branch, implement, verify once, open a draft PR, wait for CI, and report back in five lines. Started as "/agent-pipeline:implement <n>", or "<n> resume" to pick up a branch another session left.
+description: Implement one GitHub issue as a pipeline developer - work in an own worktree, check the issue is unclaimed, branch, implement, verify once, open a draft PR, wait for CI, and report back in five lines. Started as "/agent-pipeline:implement <n>", or "<n> resume" to pick up a branch another session left. Use only when the user or a pipeline lead asks for it by name, never on your own judgment.
 argument-hint: <issue number> [resume]
-disable-model-invocation: true
 ---
 
 # Implement issue #$ARGUMENTS
