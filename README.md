@@ -56,10 +56,11 @@ Then start a new session: a running one keeps the old instructions. Or turn on a
 | Step | In a session | Result |
 |---|---|---|
 | 1. Prepare the project | `/agent-pipeline:adopt`, or ask *"prepare this project for the agent pipeline"* | a PR that adds the config, permissions, labels and issue templates |
-| 2. Drive a ticket | `/agent-pipeline:drive 123`, or `/agent-pipeline:drive <idea>`, at your strongest model and high effort | a plan to approve, then pull requests that are reviewed and ready to merge |
+| 2. Drive a ticket | `/agent-pipeline:drive 123`, several (`/agent-pipeline:drive 12 15 18`), or `/agent-pipeline:drive <idea>`, at your strongest model and high effort | a plan to approve, then pull requests that are reviewed and ready to merge |
 | 3. Or drive the backlog | `/agent-pipeline:drive` with no argument | every `ready-for-agent` issue built and reviewed, and a summary table |
+| 4. Or part of it | `/agent-pipeline:drive only the bugs, P1 first` | the same, for the `ready-for-agent` issues your words describe, in that order |
 
-Run `drive` on the same ticket again at any time: it reads where the ticket stands from GitHub and carries on from there.
+Run `drive` on the same ticket again at any time: it reads where the ticket stands from GitHub and carries on from there. For part of the backlog, repeat the same words: GitHub does not hold them.
 
 Issues filed from the templates are `ready-for-agent` straight away, so backlog mode builds them without a plan step. The developer checks each brief before building, and one that is not ready goes back through the plan lane. To plan in conversation instead of through a lane, run `/agent-pipeline:plan <idea>`, or `/agent-pipeline:plan 12 15 18` to make existing issues ready.
 
@@ -67,7 +68,7 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 
 | Component | Role | Hands on |
 |---|---|---|
-| `/agent-pipeline:drive [ticket]` | **Lead**: starts the lanes, routes their reports, asks you only at a stop | a one-line prompt to each lane |
+| `/agent-pipeline:drive [tickets, a filter or an idea]` | **Lead**: starts the lanes, routes their reports, asks you only at a stop | a one-line prompt to each lane |
 | `/agent-pipeline:plan` | **Planner**: with you, it interviews; as a lane (`<n> lane`), it plans alone and posts questions and the plan on the ticket | issues that are the whole brief, and a one-line status |
 | `/agent-pipeline:implement <n>` | **Developer**: builds one issue in a worktree, opens the draft PR | a PR body with evidence, and a five-line report |
 | `agent-pipeline:spec-reviewer` | **Reviewer**: acceptance criteria, scope, gates, schema operations | a one-line verdict |
@@ -81,7 +82,7 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 
 ## When `drive` stops
 
-It asks you for four things, batched, each with a recommended answer. Everything else in flight keeps going while it waits.
+It asks you for five things, batched, each with a recommended answer. Everything else in flight keeps going while it waits.
 
 | Stop | When | Marked on the issue as |
 |---|---|---|
@@ -89,6 +90,7 @@ It asks you for four things, batched, each with a recommended answer. Everything
 | **Open question** | a lane needs a product or design decision only a person can make | `needs-info` |
 | **Danger zone** | a PR touches a zone you have not approved for that issue | `needs-approval` |
 | **No convergence** | the same reviewer asks for changes twice, a brief is `not ready` twice, CI stays red after two attempts, or the developer contests a finding | `needs-info` |
+| **Unclear request** | your words could mean existing issues or something new to build | nothing: there is no issue yet |
 
 ### Danger zones
 
@@ -196,6 +198,9 @@ sequenceDiagram
 | Case | What happens |
 |---|---|
 | The ticket is an idea, or lives in another tracker | the lead files a GitHub issue first, so every lane has an anchor |
+| You pass several issue numbers | it drives exactly those, each through its own plan and approval, at most three in flight, and shows the plans in one message |
+| Your words describe existing issues (`for every ready ticket without blockers`) | they narrow or order the `ready-for-agent` issues. They never add an issue, lift a limit or file a ticket. The lead says which issues it understood and carries on; if none match, it stops |
+| Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
 | The plan needs several issues | the ticket becomes the parent, and the lead drives its sub-issues under the same limits as the backlog |
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |

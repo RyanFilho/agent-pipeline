@@ -128,8 +128,8 @@ Tell the user, in a few lines:
 
 - merge the PR, then work from an up-to-date checkout of the default branch
 - teammates each run the two install commands in the PR, then start a new session
-- `/agent-pipeline:drive <issue number or idea>` in a session at the strongest model and high effort, in the permission mode the lanes should use: it plans the ticket, asks for approval, then builds and reviews it, and stops at a pull request ready to merge
-- `/agent-pipeline:drive` with no argument, to build every issue already labelled `ready-for-agent`
+- `/agent-pipeline:drive <issue number or idea>` in a session at the strongest model and high effort, in the permission mode the lanes should use: it plans the ticket, asks for approval, then builds and reviews it, and stops at a pull request ready to merge. Several numbers work too: `/agent-pipeline:drive 12 15 18`
+- `/agent-pipeline:drive` with no argument, to build every issue already labelled `ready-for-agent`, or with words that pick some of them: `/agent-pipeline:drive only the bugs, P1 first`
 - `/agent-pipeline:plan <idea>` to plan in conversation instead, or `/agent-pipeline:plan <n> <n>` to make existing issues ready
 - when *Verify after deploy* is `on`: `/agent-pipeline:verify` after each deploy, by hand or as a scheduled task, to close the issues waiting on one
 
