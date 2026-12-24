@@ -117,7 +117,12 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 
 A sub-issue is planned with its parent, never by itself: if one lacks `plan-approved`, its parent's plan is not approved yet, so go to [Approval](#2-approval) for the parent.
 
-**In flight or stale.** List the sessions this one started. If one is working on the issue, wait for its report. If none is, the lane died: start it again, as `/agent-pipeline:implement <n> resume` when a branch exists.
+**In flight or stale.** Check this before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`.
+
+- **The lane is working:** wait for its report, whatever the labels say. Never start a second lane for the issue, and never show a plan that its lane is still revising.
+- **The plan lane reported `PLAN QUESTIONS` and the user has not answered:** it waits on the user. Ask again with the other stops, and start nothing for it.
+- **An implement lane is gone, or stopped without a report:** start it again, as `/agent-pipeline:implement <n> resume` when a branch exists.
+- **A plan lane is gone, or stopped without a report:** start a new one, unless the ticket carries `needs-approval` and no comment newer than its `## Plan` asks for changes. That plan is finished: go to [Approval](#2-approval).
 
 ## Starting a lane
 
