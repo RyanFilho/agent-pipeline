@@ -1,0 +1,88 @@
+{
+  "extraKnownMarketplaces": {
+    "agent-pipeline": {
+      "source": {
+        "source": "github",
+        "repo": "RyanFilho/agent-pipeline"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "agent-pipeline@agent-pipeline": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(gh issue view *)",
+      "Bash(gh issue list *)",
+      "Bash(gh issue edit *)",
+      "Bash(gh issue comment *)",
+      "Bash(gh issue create *)",
+      "Bash(gh issue close *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh pr ready *)",
+      "Bash(gh pr merge * --merge)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh label list *)",
+      "Bash(gh api repos/*/issues/* --jq .issue_dependencies_summary.blocked_by)",
+      "Bash(gh api repos/*/issues/* --jq .id)",
+      "Bash(gh api repos/*/issues/*/dependencies/blocked_by -X POST -F issue_id=*)",
+      "Bash(gh api repos/*/issues/*/sub_issues *)",
+      "Bash(gh api user --jq .login)",
+      "Bash(node *danger-check.mjs*)",
+      "Bash(claude plugin validate *)",
+      "Bash(node --test *)",
+      "Bash(git fetch *)",
+      "Bash(git pull --ff-only)",
+      "Bash(git rev-parse *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git ls-remote *)",
+      "Bash(git merge-base *)",
+      "Bash(git cat-file *)",
+      "Bash(git show origin/*:.github/workflows/*)",
+      "Bash(git switch -c * origin/main --no-track)",
+      "Bash(git switch feat/*)",
+      "Bash(git switch fix/*)",
+      "Bash(git switch chore/*)",
+      "Bash(git switch docs/*)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git merge origin/main)",
+      "Bash(git push -u origin feat/*)",
+      "Bash(git push -u origin fix/*)",
+      "Bash(git push -u origin chore/*)",
+      "Bash(git push -u origin docs/*)",
+      "Bash(git push origin feat/*)",
+      "Bash(git push origin fix/*)",
+      "Bash(git push origin chore/*)",
+      "Bash(git push origin docs/*)",
+      "Bash(git push origin --delete feat/*)",
+      "Bash(git push origin --delete fix/*)",
+      "Bash(git push origin --delete chore/*)",
+      "Bash(git push origin --delete docs/*)"
+    ],
+    "deny": [
+      "Bash(git push origin main*)",
+      "Bash(git push * main)",
+      "Bash(git push * main *)",
+      "Bash(git push *heads/main*)",
+      "Bash(git push *:*main*)",
+      "Bash(git push * :)",
+      "Bash(git push * +*)",
+      "Bash(git push * --all*)",
+      "Bash(git push * --mirror*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(gh pr merge * --admin*)"
+    ]
+  }
+}
