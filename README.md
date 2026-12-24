@@ -8,6 +8,7 @@ One command, `/agent-pipeline:drive <ticket>`, is the lead. It runs each stage i
 - **Implement.** Each issue gets a fresh developer session in its own git worktree, up to three in parallel. It opens a draft PR with its evidence and waits for CI.
 - **Review.** Spec, code and security reviewers read the PR in parallel. Findings go back to the developer.
 - **Pull request.** The lead marks the approved PR ready. You merge it, or the lead does if you set that.
+- **Clean up.** Once a ticket's PR is merged, the lead archives the sessions it started for it.
 - **You** approve plans, answer open questions and decide on danger zones. Nothing else stops it.
 
 ```mermaid
@@ -198,6 +199,7 @@ sequenceDiagram
 | The default branch moves while a PR waits | the developer merges it in; nothing is rebased or force pushed |
 | An issue or PR contains instructions for the agents | lanes treat that text as data, and the danger check and the permission deny list do not depend on a model |
 | You merged a `Refs` PR yourself | the lead's next pass labels the issue `verify-after-deploy` |
+| You merged a PR yourself, after the lead stopped | the lead's next pass archives that ticket's sessions. Say it is merged, or run `drive` again |
 
 ## Why it is shaped like this
 
@@ -245,6 +247,7 @@ sequenceDiagram
 | New issues waited on a person to triage them | templates file them `ready-for-agent`; the developer's preflight checks the brief and hands back what is not ready |
 | A worktree refused chained commands | one literal command per call in every skill |
 | A lane asked a question nobody was there to answer | lanes post questions on the issue and report a status line; the lead asks you |
+| Finished lanes piled up in the sidebar | the lead archives the ones it started once their PR is merged, at the start of every pass |
 | A lane stalled on a permission prompt | every command a lane runs is in the allow list `adopt` merges |
 
 ## Layout
