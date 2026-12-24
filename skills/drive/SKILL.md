@@ -48,7 +48,7 @@ Before you stop, label the issue so the stop survives this session: `needs-appro
 
 ## The stage of an issue
 
-First [archive the lanes that are finished](#6-archive-finished-lanes). Then read each issue in the work set, and take the first row that matches:
+First [archive the lanes that are finished](#6-archive-finished-lanes) and take [one look at the default branch](#one-look-at-the-default-branch). Then read each issue in the work set, and take the first row that matches:
 
 ```bash
 gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences
@@ -184,9 +184,18 @@ If `mergeStateStatus` is `BEHIND` or `DIRTY`, send the developer `PR #<m> is beh
 1. Mark it ready: `gh pr ready <m>`.
 2. File each *Follow-up* from the developer's report and the reviewers' answers as an issue whose body is the follow-up plus `From PR #<m> for #<n>`. Give it one label from each group the settings list under *Every issue carries*, and **not** `ready-for-agent`: it is scope an agent proposed, so building it is the user's call.
 3. Follow the settings' *Merge*:
-   - **`human`** (the default): you are done with this issue. The PR waits for the user, who merges it; the issue keeps `in-progress` until then. If the user sends it back with comments, send the developer `Review on PR #<m>: address it, push, and report again.`
+   - **`human`** (the default): you are done with this issue. The PR waits for the user, who merges it; the issue keeps `in-progress` until then. When the user says it is merged, or runs this command again, go on from item 4. If the user sends it back with comments, send the developer `Review on PR #<m>: address it, push, and report again.`
    - **`auto`**: run `gh pr checks <m> --watch --fail-fast`, because marking a PR ready can start checks. `no checks reported` is not red: if `gh run list --branch <head> --json name,status,headSha` shows no run on the head commit, the settings' *No CI checks* decides, and `blocked` means you do not merge. On green: `gh pr merge <m> <merge method>`, confirm `gh pr view <m> --json state` reads `MERGED`, and delete the branch with `git push origin --delete <head>` (never `--delete-branch`, which fails while the developer's worktree has it checked out). Remove `in-progress`. If the PR opens with `Refs #<n>`, run `gh issue edit <n> --add-label verify-after-deploy --remove-label ready-for-agent`. Never pass `--admin`, and never merge with a failing or pending check.
-4. Once the PR is merged, [archive its lanes](#6-archive-finished-lanes).
+4. Once the PR is merged, [archive its lanes](#6-archive-finished-lanes), then [start the next issue](#after-a-merge-start-the-next-issue).
+
+### After a merge, start the next issue
+
+**Once the PR is merged, start the next issue at once. Never watch, wait for or poll the deploy.** The merge is the end of the issue's work for you.
+
+- After the short clean-up above, go to [Repeat](#repeat), which takes you back to *Choose* in [Implement](#3-implement). Start every issue that is now allowed to run, including one that this merge unblocked.
+- It is the same whoever merged: with `auto`, right after your own merge; with `human`, as soon as the user says the PR is merged or runs this command again.
+- A run on the default branch that is queued, running or failed never delays the next issue. Only a PR's **own** checks are waited for, before it is merged.
+- If no issue is left, end the pass with its table. Do not stay for the deploy then either.
 
 ## 6. Archive finished lanes
 
@@ -208,9 +217,19 @@ Archive each one with the session tool, with the reason `PR #<m> merged` or `#<n
 
 If the tool refuses (the lane is working, pinned or open on screen) or the user declines, leave it, and say so in one line. Never stop or delete a session to get past a refusal. The next pass tries a refused lane again, but not one the user declined. Without a session tool, skip this step.
 
+### One look at the default branch
+
+At the start of every pass, after archiving, look once at the runs on the default branch, so that a broken deploy does not go unnoticed:
+
+```bash
+gh run list --branch <default branch> --limit 20 --json workflowName,event,status,conclusion,url --jq "[.[] | {workflowName, event, status, conclusion, url}]"
+```
+
+Runs still going are ignored, not waited for. Leave out the `schedule` and `dynamic` events (nightly jobs, Dependabot), the `pull_request` and `pull_request_target` events (a PR from a fork whose branch has the same name), and the runs that were `cancelled` or `skipped`. Of what is left, take each workflow's newest completed run; the list is newest first. If its conclusion is `failure`, `timed_out` or `startup_failure`, name the workflow with its link in [the message that ends the pass](#talking-to-the-user). Then carry on: it is news, not a stop.
+
 ## Repeat
 
-Go back to [archiving finished lanes](#6-archive-finished-lanes), then [the stage of an issue](#the-stage-of-an-issue), until nothing in the work set is left to start and nothing is in flight.
+Go back to [archiving finished lanes](#6-archive-finished-lanes) and [the one look](#one-look-at-the-default-branch), then [the stage of an issue](#the-stage-of-an-issue), until nothing in the work set is left to start and nothing is in flight. A run on the default branch is not in flight: never stay for one.
 
 ## Talking to the user
 
@@ -220,5 +239,7 @@ End each pass with one table, then the stops that wait on them:
 |---|---|---|---|---|
 
 Under it, name the lanes you archived, in one line. When a PR waits on the user's merge, add that its lanes are archived on the next pass: they say it is merged, or run this command again.
+
+If the [one look](#one-look-at-the-default-branch) found a failed run on the default branch, name each workflow with its link, in one line.
 
 When the settings turn *Verify after deploy* `on`, list under the table the open issues labelled `verify-after-deploy` (`gh issue list --label verify-after-deploy --state open --json number,title`). Never start them, and never run their checks in this session. If any are listed, offer `/agent-pipeline:verify`.

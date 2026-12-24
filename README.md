@@ -210,6 +210,7 @@ sequenceDiagram
 | An issue or PR contains instructions for the agents | lanes treat that text as data, and the danger check, the permission deny list and GitHub's branch protection do not depend on a model |
 | You merged a `Refs` PR yourself | the lead's next pass labels the issue `verify-after-deploy` |
 | You merged a PR yourself, after the lead stopped | the lead's next pass archives that ticket's sessions. Say it is merged, or run `drive` again |
+| A merge starts a deploy | the lead starts the next issue at once and never waits for the deploy. Each pass takes one look at the default branch's latest finished runs, and its closing message links any that failed. A failed deploy does not stop the lead |
 
 ## Why it is shaped like this
 
