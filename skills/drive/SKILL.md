@@ -48,7 +48,7 @@ Before you stop, label the issue so the stop survives this session: `needs-appro
 
 ## The stage of an issue
 
-Read each issue in the work set, and take the first row that matches:
+First [archive the lanes that are finished](#6-archive-finished-lanes). Then read each issue in the work set, and take the first row that matches:
 
 ```bash
 gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences
@@ -83,6 +83,8 @@ Plan and implement lanes are sessions, started with the session tool. Set every 
 
 | Parameter | Plan lane | Implement lane |
 |---|---|---|
+| `title` | `#<n> Plan: <short title>` | `#<n> <short title>` |
+| `name` | `plan-<n>` | `dev-<n>` |
 | `prompt` | `/agent-pipeline:plan <n> lane` | `/agent-pipeline:implement <n>`, or `<n> resume` |
 | `effort` | `"high"` | `"medium"` |
 | `context` | `"fresh"` | `"fresh"` |
@@ -182,11 +184,31 @@ If `mergeStateStatus` is `BEHIND` or `DIRTY`, send the developer `PR #<m> is beh
 3. Follow the settings' *Merge*:
    - **`human`** (the default): you are done with this issue. The PR waits for the user, who merges it; the issue keeps `in-progress` until then. If the user sends it back with comments, send the developer `Review on PR #<m>: address it, push, and report again.`
    - **`auto`**: run `gh pr checks <m> --watch --fail-fast`, because marking a PR ready can start checks. `no checks reported` is not red: if `gh run list --branch <head> --json name,status,headSha` shows no run on the head commit, the settings' *No CI checks* decides, and `blocked` means you do not merge. On green: `gh pr merge <m> <merge method>`, confirm `gh pr view <m> --json state` reads `MERGED`, and delete the branch with `git push origin --delete <head>` (never `--delete-branch`, which fails while the developer's worktree has it checked out). Remove `in-progress`. If the PR opens with `Refs #<n>`, run `gh issue edit <n> --add-label verify-after-deploy --remove-label ready-for-agent`. Never pass `--admin`, and never merge with a failing or pending check.
-4. Offer to archive the lane's session once its PR is merged.
+4. Once the PR is merged, [archive its lanes](#6-archive-finished-lanes).
+
+## 6. Archive finished lanes
+
+Do this at the start of every pass, even when the work set is empty, and again after you merge a PR or close a parent. With *Merge* `human` the user merges after you stopped, and the issue then leaves the work set, so start from the sessions and not from the issues.
+
+List this session's linked sessions and keep the ones **this session started** (`startedBy` is its own id). The issue is the number in the lane's name, `plan-<n>` or `dev-<n>`, or else the `#<n>` its title opens with. Then read what is finished:
+
+```bash
+gh issue view <n> --json state,labels
+gh pr list --state merged --limit 100 --json number,headRefName
+```
+
+| Lane | Archive it when |
+|---|---|
+| Implement | the issue is closed or carries `verify-after-deploy`, **and** a merged PR's head has `/<n>-` |
+| Plan | the issue is closed or carries `verify-after-deploy` |
+
+Archive each one with the session tool, with the reason `PR #<m> merged` or `#<n> closed`. Do not ask first: running this command is the user's go-ahead for the lanes it started, and an archived session can be reopened. Keep every other lane: one whose PR is open or was closed unmerged, and any session this one did not start.
+
+If the tool refuses (the lane is working, pinned or open on screen) or the user declines, leave it, and say so in one line. Never stop or delete a session to get past a refusal. The next pass tries a refused lane again, but not one the user declined. Without a session tool, skip this step.
 
 ## Repeat
 
-Go back to [the stage of an issue](#the-stage-of-an-issue) until nothing in the work set is left to start and nothing is in flight.
+Go back to [archiving finished lanes](#6-archive-finished-lanes), then [the stage of an issue](#the-stage-of-an-issue), until nothing in the work set is left to start and nothing is in flight.
 
 ## Talking to the user
 
@@ -194,5 +216,7 @@ End each pass with one table, then the stops that wait on them:
 
 | Issue | PR | Stage | Waits on | Follow-ups |
 |---|---|---|---|---|
+
+Under it, name the lanes you archived, in one line. When a PR waits on the user's merge, add that its lanes are archived on the next pass: they say it is merged, or run this command again.
 
 When the settings turn *Verify after deploy* `on`, list under the table the open issues labelled `verify-after-deploy` (`gh issue list --label verify-after-deploy --state open --json number,title`). Never start them, and never run their checks in this session. If any are listed, offer `/agent-pipeline:verify`.
