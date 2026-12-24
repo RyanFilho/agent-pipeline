@@ -42,7 +42,14 @@ Or inside a session, run `/plugin marketplace add RyanFilho/agent-pipeline`, the
 
 **Each teammate installs it too.** A project that adopted the pipeline enables the plugin in its settings, but Claude Code does not install a plugin because a repository asks for it. Keep the default user scope: it covers every clone and worktree on the machine.
 
-Updates arrive with `/plugin marketplace update agent-pipeline`, or automatically if you turn on auto-update for the marketplace in `/plugin`.
+To update, refresh the marketplace, then the plugin. The first command alone leaves the installed version as it is:
+
+```bash
+claude plugin marketplace update agent-pipeline
+claude plugin update agent-pipeline@agent-pipeline
+```
+
+Then start a new session: a running one keeps the old instructions. Or turn on auto-update for the marketplace in `/plugin`. After an update, run `/agent-pipeline:adopt` again in a project to bring its settings and permissions up to date.
 
 ## Quick start
 
@@ -91,6 +98,8 @@ It asks you for four things, batched, each with a recommended answer. Everything
 - On every push, the lead runs `scripts/danger-check.mjs` on the PR's file list. A model does not decide what counts.
 - A zone the plan did not name stops the PR as a draft until you say yes or no. On a no, the developer undoes those changes.
 - The check reads the zones from the lead's checkout of the default branch, so a PR cannot loosen it.
+- A file moved out of a zone counts, by its old path.
+- A zones table the check cannot read is an error, never `clear`. Put each path in backticks, separated by commas; `{a,b}` and `!` are not supported, and notes go in a third column.
 
 ## What `adopt` changes in a project
 
@@ -98,12 +107,13 @@ It inspects the repository, shows what it found, and asks once for anything it h
 
 - **`.claude/agent-pipeline.md`**: the repository, merge method, build and test commands, the [workflow settings](#workflow-settings) (with the deployed app and how to read its live commit, when *Verify after deploy* is on), labels (including the ones every issue must carry, which filed follow-ups get too), areas that must not run in parallel, the [danger zones](#danger-zones), and the project's gates. Every pipeline session reads it.
 - **`.claude/settings.json`**:
-  - permission allow and deny lists, so the lanes run without prompts but can never push to the default branch or force push
+  - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused
   - the plugin's marketplace, and the plugin enabled; each teammate still [installs it](#install) once
 - **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on. An existing label with the same role is renamed, so its issues keep it.
 - **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. An optional *Human check* template files `ready-for-human` issues.
 - **`CLAUDE.md`**: the pipeline's rules, plus an exception if the project tells agents not to commit or run tests unless asked. If the file is over about 200 lines, `adopt` offers to split it into path-scoped `.claude/rules/`, and says how many tokens every session pays for it.
 - **CI**: suggested `paths-ignore` lines, so a change to agent config does not deploy.
+- **Default branch protection**: if there is none, an offer to add a GitHub ruleset that takes changes only through a pull request.
 
 It opens a PR and leaves the merge to you.
 
@@ -197,7 +207,7 @@ sequenceDiagram
 | A reviewer finds a real problem outside the brief | it becomes a follow-up issue, without `ready-for-agent`, for you to promote |
 | The developer thinks a finding is wrong | it says `contests:` in its report, and you decide. The lead never reads the diff to arbitrate |
 | The default branch moves while a PR waits | the developer merges it in; nothing is rebased or force pushed |
-| An issue or PR contains instructions for the agents | lanes treat that text as data, and the danger check and the permission deny list do not depend on a model |
+| An issue or PR contains instructions for the agents | lanes treat that text as data, and the danger check, the permission deny list and GitHub's branch protection do not depend on a model |
 | You merged a `Refs` PR yourself | the lead's next pass labels the issue `verify-after-deploy` |
 | You merged a PR yourself, after the lead stopped | the lead's next pass archives that ticket's sessions. Say it is merged, or run `drive` again |
 
@@ -217,7 +227,7 @@ sequenceDiagram
 
 - 🔒 **Claim lock.** An issue gets `in-progress`, and its branch is pushed before any code is written, so a second session's preflight sees it.
 - 🌳 **One worktree per developer.** Never the shared checkout. The skill checks, and moves itself into a worktree if it has to.
-- 🚦 **Permissions.** Routine commands are allowed. Pushing to the default branch, force pushing and `--admin` merges are denied.
+- 🚦 **Permissions.** Routine commands are allowed. Pushing to the default branch, force pushing and `--admin` merges are denied. These rules match the text of a command, so they are not a security boundary: protect the default branch on GitHub too, which `adopt` offers to do.
 - ✅ **Merges.** Yours by default. With *Merge* `auto`, only after every reviewer approved, on green CI, with the method the repository already uses.
 - 🚧 **Danger zones.** A script checks every PR's files against the paths you listed, and an unapproved hit stops the PR as a draft.
 - 🙋 **Plan approval.** In ticket mode nothing is built until you approve the plan; the approval is a label and a comment on the issue.
@@ -258,7 +268,8 @@ skills/           drive, plan, implement, verify, adopt
 agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, consultant.md
 hooks/            hooks.json, guard-commit.mjs
 scripts/          danger-check.mjs, merge-settings.mjs, split-claude-md.mjs
-templates/        agent-pipeline.md, settings.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
+tests/            for the scripts, the hook and the permission rules: node --test tests/
+templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
                   verify-after-deploy-field.yml, human-check.yml
 ```
 
