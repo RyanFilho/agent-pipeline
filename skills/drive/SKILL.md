@@ -225,7 +225,7 @@ At the start of every pass, after archiving, look once at the runs on the defaul
 gh run list --branch <default branch> --limit 20 --json workflowName,event,status,conclusion,url --jq "[.[] | {workflowName, event, status, conclusion, url}]"
 ```
 
-Runs still going are ignored, not waited for. Leave out the `schedule` and `dynamic` events (nightly jobs, Dependabot) and the runs that were `cancelled` or `skipped`. Of what is left, take each workflow's newest completed run; the list is newest first. If its conclusion is `failure`, `timed_out` or `startup_failure`, name the workflow with its link in [the message that ends the pass](#talking-to-the-user). Then carry on: it is news, not a stop.
+Runs still going are ignored, not waited for. Leave out the `schedule` and `dynamic` events (nightly jobs, Dependabot), the `pull_request` and `pull_request_target` events (a PR from a fork whose branch has the same name), and the runs that were `cancelled` or `skipped`. Of what is left, take each workflow's newest completed run; the list is newest first. If its conclusion is `failure`, `timed_out` or `startup_failure`, name the workflow with its link in [the message that ends the pass](#talking-to-the-user). Then carry on: it is news, not a stop.
 
 ## Repeat
 
