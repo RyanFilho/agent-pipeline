@@ -47,6 +47,7 @@ Find out each of these, and note where the answer came from:
 | No CI checks | `paths:` or `paths-ignore:` on the workflows that run on pull requests. If some PRs (docs, `.claude/`) get no checks at all, suggest `green`; otherwise keep the default, `blocked` |
 | Merge | whether the user wants a person to merge every PR. Keep the default, `human`, unless they ask for `auto` |
 | Reviews | keep the default, `spec, code, security`. A project with no runtime surface (docs, a static site) can drop `security` |
+| Protection of the default branch | `gh api repos/<owner>/<repo>/rules/branches/<default> --jq "[.[].type]"` and `gh api repos/<owner>/<repo>/branches/<default> --jq .protected`. An empty list and `false` mean that anyone with write access, a lane included, can push to it |
 | Danger zones | paths where a wrong change is costly or hard to undo: migrations and seeds, auth, payments, infrastructure and deploy config, `.github/workflows/`, dependency manifests, public API contracts. Propose only the ones this repository has, with their real paths |
 | Open issues | `gh issue list --state open --limit 200 --json number,title,labels`. Agents take only issues labelled `ready-for-agent`, so existing ones wait until the user runs `/agent-pipeline:plan <n>` on them |
 | Deployed app, deployed version | only when *Verify after deploy* is `on`: the production URL in the README, the deploy workflow or its environment. For the version, list every workflow that deploys on push to the default branch: `workflow <file>`, or `workflow <file>, <file>` when there are several. When there is more than one, or one filters by `paths:` or `paths-ignore:`, say that verify waits only on the workflows a merge's files touch. Then offer the other form too: `command <cmd>` reading a `/version` route that serves the build's commit SHA, which the project would add if it lacks one. If the app already serves its SHA, suggest `command` |
@@ -55,13 +56,19 @@ Find out each of these, and note where the answer came from:
 
 Show one table of what you will write into `.claude/agent-pipeline.md`, and mark each value *found* or *guessed*. Then ask, in one batch, for everything guessed: the commands, the merge method, the areas to serialise, the labels that get an Opus review, any Workflow setting you would move off its default, the **danger zones** (every hit stops the pipeline for the user, so the list stays short), and the project's **gates**, meaning rules every PR must meet that the reviewer will check. Offer gates you saw in the docs as suggestions.
 
-Also list what step 3 will change, so the user can strike items: labels to rename and to create, templates to add (and whether they want the optional *Human check* template), the CLAUDE.md exception and split, and CI filters.
+Also list what step 3 will change, so the user can strike items: labels to rename and to create, templates to add (and whether they want the optional *Human check* template), the CLAUDE.md exception and split, CI filters, and protection for a default branch that has none.
 
 ## 3. Make the changes on a branch
 
 Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` with the name `adopt-agent-pipeline`. If it is unavailable, use `git worktree add` from `origin/<default>` with `--no-track`. Then `git switch -c chore/adopt-agent-pipeline origin/<default> --no-track`.
 
 1. **Settings file.** Copy `${CLAUDE_PLUGIN_ROOT}/templates/agent-pipeline.md` to `.claude/agent-pipeline.md` and fill it in from step 2. Delete the HTML comments, and keep it short: every pipeline session reads it. On an update, add any missing Workflow setting with its default, unless step 2 agreed otherwise, and the *Danger zones* section and the `needs-approval` and `plan-approved` label rows if they are missing. An older setup that merged every approved PR itself had no *Merge* setting: ask whether to keep that with `auto`, or move to `human`. An older setup used a `needs-triage` label as a gate before agents: drop it from the settings and the templates' `labels:`, and leave the label itself and its open issues to the user, who readies them with `/agent-pipeline:plan <n>`.
+
+   Then check that the danger zones can be read. Anything but `clear` or a `DANGER` line is a mistake in the table:
+
+   ```bash
+   node "${CLAUDE_PLUGIN_ROOT}/scripts/danger-check.mjs" --files README.md
+   ```
 2. **Permissions.** Merge the template into `.claude/settings.json`. Use a command prefix that stays the same across runs (`npm run build`, `dotnet test`); pass an empty value when there is none, and that entry is dropped:
 
    ```bash
@@ -86,6 +93,13 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
 
    Then append `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md`, adjusted to the project's labels. If the file already has an *Agent pipeline* section, update that one instead of adding a second: bring in the template's new lines, drop the line about consulting the advisor, and keep the project's own changes.
 6. **CI.** If a workflow deploys or runs the full suite on changes that are only under `.claude/` or docs, show the user the `paths-ignore` lines that would skip it. Add them only if they agree.
+7. **Protect the default branch**, only if it has no protection and the user agrees. The deny list matches the text of a command, so it stops mistakes, not every way to write a push; GitHub's own rule does. `${CLAUDE_PLUGIN_ROOT}/templates/ruleset.json` blocks deletion and force pushes, and lets changes in only through a pull request, with no approval needed. Tell the user that it applies to them too, and at once, before the setup PR is merged:
+
+   ```bash
+   gh api repos/<owner>/<repo>/rulesets -X POST --input "${CLAUDE_PLUGIN_ROOT}/templates/ruleset.json"
+   ```
+
+   If something pushes straight to that branch (a release bot, a version bump), do not add it: say which one. GitHub refuses rulesets on private repositories of a free account; say so and carry on.
 
 The commit guard ships with the plugin's hook, so there is nothing to copy. If the project already has its own commit hook, leave it alone: both can run.
 

@@ -107,7 +107,7 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
    node "${CLAUDE_PLUGIN_ROOT}/scripts/danger-check.mjs" --files <path> <path>
    ```
 
-   Write out the plugin's absolute path. Each `DANGER <zone>: <files>` line goes into the plan; `clear` means none.
+   Write out the plugin's absolute path. Each `DANGER <zone>: <files>` line goes into the plan; `clear` means none. If the check fails, put its message there instead.
 6. **Post the plan** as one comment on the ticket. The lead shows it to the user as written, so it must stand alone:
 
    ```markdown
