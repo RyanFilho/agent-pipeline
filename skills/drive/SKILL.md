@@ -153,6 +153,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/danger-check.mjs" --pr <m>
 
 It reads the zones from this checkout's settings, so a PR cannot loosen them. `clear` means carry on. Each `DANGER <zone>: <files>` line is a zone the PR touches. It is approved only when a comment on the issue, **written by the signed-in user** (`gh api user --jq .login`), reads `Danger zones approved:` and names that zone. Check with `gh issue view <n> --json comments`.
 
+An error instead (exit 1) means the check could not read the PR's files or the zones table. It is never `clear`: leave the PR a draft and show the user the message.
+
 For a zone that is not approved: label the issue `needs-approval`, leave the PR a draft, and ask the user, naming the zone and the files. On a yes, post `Danger zones approved: <names>.` on the issue, remove the label and carry on. On a no, send the developer `PR #<m> must not touch <files>: undo that, push, and report again.` The developer's own `Danger:` line is a hint; the script decides.
 
 ## 4. Review
