@@ -60,7 +60,7 @@ Run it for each issue on every pass, and again before you act on a lane's report
 |---|---|
 | `MINE #<n> <id> (plan)` or `(build)` | Carry on. `<id>` is the claim you pass to the implement lane |
 | `FREE` | Nobody holds it. [Plan](#1-plan) and [Implement](#3-implement) claim it themselves; before any other row that acts on it, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>` and go on only on `MINE` |
-| `FREE`, but an open PR (not from a fork) or a branch [names the issue](#the-stage-of-an-issue) | It is somebody's work without a claim. Treat it as `HELD`, and name the PR's author |
+| `FREE`, but an open PR (not from a fork) or a branch [names the issue](#the-stage-of-an-issue) | It is somebody's work without a claim. Treat it as `HELD`, and name the PR's author. The one exception is [a branch the lead left](#a-branch-the-lead-left): that issue is plain `FREE` |
 | `HELD` | Another session or person has it. See below |
 | exit 1 | Never `FREE`. Leave the issue alone and show the user the message. If it was `take` that failed, do what [a failed `take`](#a-failed-take) says first |
 
@@ -92,6 +92,40 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
 
 It removes `in-progress` and the assignee, so never edit those yourself. Release first, then add or remove the other labels in the same step. If it answers `HELD` or exits 1, change no label; only the row for a merged PR says otherwise. An issue that waits on the user's answer, approval or merge keeps its claim, except a ticket whose [plan is blocked](#a-blocked-plan-waits).
 
+### A branch the lead left
+
+An issue that a lead released with its developer's branch starts again without a question. A branch with anybody else's work on it still asks.
+
+**Record it before the release.** Do this only when you release an issue because its developer reported `Blocked:`, and while `show` still prints `MINE`. Look for what [names the issue](#the-stage-of-an-issue):
+
+```bash
+git ls-remote --heads origin
+gh pr list --state open --limit 200 --json number,headRefName,body,isDraft,author,isCrossRepository
+```
+
+If exactly one branch names it, and no open PR in this repository does, post a comment that is exactly one line, `Branch left: <sha>`, where `<sha>` is the full commit id that `ls-remote` prints for that branch:
+
+```bash
+gh issue comment <n> --body-file <file>
+```
+
+Otherwise post no such comment. Then release: the comment comes first, so that nobody else can have pushed in between. If the comment fails, release the issue anyway; starting it again then takes `take over #<n>`.
+
+**Read it on a later pass.** An issue whose claim answer is `FREE` counts as plain `FREE`, not as `HELD`, when all of these hold:
+
+- it is labelled `ready-for-agent`
+- exactly one branch names it, and no open PR in this repository does
+- of the comments that are exactly one `Branch left: <sha>` line **and were written by the signed-in user**, the newest names the commit that branch is at now, in this pass's `ls-remote`
+
+```bash
+gh api user --jq .login
+gh issue view <n> --json comments
+```
+
+Compare `author.login` with that login, and ignore such a line by anyone else. Anything else asks as before: a new commit on the branch, a second branch, a PR, no such comment, or comments that cannot be read.
+
+This gives you no claim. The issue still goes through *Choose* and `take <n> --build` in [Implement](#3-implement), and never needs `--takeover` or `--takeover-by-hand`.
+
 ### A failed `take`
 
 A `take` that exits 1 may have posted its claim already, and that claim stays active until it is released. The message says what to do:
@@ -112,7 +146,7 @@ A `take` that exits 1 may have posted its claim already, and that claim stays ac
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
 ```
 
-It withdraws only this session's claims on the issue, the one from planning included. `RELEASED`, `HELD` and `FREE` are all fine here. If it exits 1, change no label, and add its message to what you show the user. If the released issue has a branch or a PR, it now reads as somebody's work, so tell the user that starting it again takes `take over #<n>`.
+It withdraws only this session's claims on the issue, the one from planning included. `RELEASED`, `HELD` and `FREE` are all fine here. If it exits 1, change no label, and add its message to what you show the user. If the released issue has a branch or a PR, it now reads as somebody's work, so tell the user that starting it again takes `take over #<n>`, unless an earlier `Branch left:` comment [still covers the branch](#a-branch-the-lead-left).
 
 ## What to drive
 
@@ -181,7 +215,7 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | closed | Done. If it still carries `in-progress`, [release](#claims) it. If the answer is not `RELEASED`, leave it as it is |
 | `verify-after-deploy` | Done here: it waits on `/agent-pipeline:verify` |
 | open, *Verify after deploy* is `on`, and a merged PR opens with `Refs #<n>` (`gh pr list --state merged --search "<n> in:body" --json number,body`) | The user merged it: [release](#claims) it, then `gh issue edit <n> --add-label verify-after-deploy --remove-label ready-for-agent`. If the release answered anything but `RELEASED`, the claim was not yours: add `--remove-label in-progress` to that command. If it exits 1, change nothing |
-| held by another session: `HELD`, or `FREE` with an open PR or a branch that names it | Not yours, whatever its labels say. [A stop](#claims) in ticket mode, skipped in backlog mode |
+| held by another session: `HELD`, or `FREE` with an open PR or a branch that names it, unless it is [a branch the lead left](#a-branch-the-lead-left) | Not yours, whatever its labels say. [A stop](#claims) in ticket mode, skipped in backlog mode |
 | `needs-approval` | [Approval](#2-approval) if no PR names it, the [danger stop](#the-danger-check) if one does. Ask again |
 | `blocked`, and it has a live wait on a PR | [A wait on a PR](#a-wait-on-a-pr): end the wait if the PR is merged or closed |
 | `blocked`, `deferred` or `ready-for-human` | Not an agent's. Say why and leave it |
@@ -323,8 +357,9 @@ On anything but `MINE`, change nothing and follow [Claims](#claims).
 
 Without a session tool there are no lanes to list: follow [that section](#without-a-session-tool) instead of this one.
 
-This applies only to issues you hold: a missing lane on any other issue is not a dead lane, but somebody else's. Check it before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`.
+This applies only to issues you hold, and to a `FREE` one with [a branch the lead left](#a-branch-the-lead-left): a missing lane on any other issue is not a dead lane, but somebody else's. Check it before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`.
 
+- **The issue is `FREE` with a branch the lead left:** none of the points below apply yet. Take it through *Choose* and the claim in [Implement](#3-implement) first. If *Choose* drops it, for example because a blocker still counts, neither claim nor start it. Only `MINE` leads to [its lane](#a-branch-to-go-on-with).
 - **The lane is working:** wait for its report, whatever the labels say. Never start a second lane for the issue, and never show a plan that its lane is still revising.
 - **The plan lane reported `PLAN QUESTIONS` and the user has not answered:** it waits on the user. Ask again with the other stops, and start nothing for it.
 - **The plan lane's last report is `PLAN BLOCKED`, and the ticket is on the *Plan* row:** its wait is over. You released its claim, so this holds although the ticket is `FREE`. Go to [Plan](#1-plan), which claims it and uses that lane again.
@@ -460,16 +495,26 @@ Never start two issues that carry the same serialised area, or whose briefs name
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label>"
 ```
 
-- `MINE`: start its implement lane, with the `<id>` from that line. [Without a session tool](#without-a-session-tool), give the user the command instead.
+- `MINE`: if a branch names the issue, [go on with that branch](#a-branch-to-go-on-with). Otherwise start its implement lane, with the `<id>` from that line. [Without a session tool](#without-a-session-tool), give the user the command instead.
 - `HELD` whose last field starts with `area`: another issue in that area is being built. Start no lane, take the next issue, and try this one again on a later pass. It is a reason to wait, not a question for the user.
 - Any other `HELD`: start no lane, follow [Claims](#claims), and take the next issue.
 
+#### A branch to go on with
+
+On `MINE` with a branch that names the issue, never start from nothing. Take the first that fits:
+
+- **Without a session tool:** give the user `/agent-pipeline:implement <n> resume claim <id>`, as in [that section](#without-a-session-tool).
+- **The lane `dev-<n>` that this session started is still there:** send it `Resume #<n> claim <id>: what it waited on is done. Follow Resume in your skill, and report again.` Its worktree has the branch checked out, and may hold work that was never pushed.
+- **Otherwise:** [start a new implement lane](#starting-a-lane) with `/agent-pipeline:implement <n> resume claim <id>`.
+
+#### The developer's report
+
 **When the developer reports** (`#<n> -> PR #<m> | … | CI …`, or `#<n> -> no PR`):
 
-- `Blocked: not ready - …`, the first time: comment the reason on the issue, [release](#claims) it, then remove `plan-approved` and `ready-for-agent`, and send it through [Plan](#1-plan) and [Approval](#2-approval) again. A second time is a [stop](#when-you-stop).
+- `Blocked: not ready - …`, the first time: comment the reason on the issue, [record the branch it leaves](#a-branch-the-lead-left), [release](#claims) it, then remove `plan-approved` and `ready-for-agent`, and send it through [Plan](#1-plan) and [Approval](#2-approval) again. A second time is a [stop](#when-you-stop).
 - `Blocked: claimed by …`: somebody took the issue over. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` and follow [Claims](#claims); write nothing on the issue.
 - `Blocked:` names an issue or a PR in this repository that it waits on, alone or among other things: follow [It waits on another issue or a PR](#it-waits-on-another-issue-or-a-pr).
-- Any other `Blocked:`: comment the reason and [release](#claims) the issue, then change its labels. Use `needs-info` for a question only a person can answer, and `blocked` when it waits on something outside this repository, such as a vendor, an external change, or an issue or PR in another repository:
+- Any other `Blocked:`: comment the reason, [record the branch it leaves](#a-branch-the-lead-left) and [release](#claims) the issue, then change its labels. Use `needs-info` for a question only a person can answer, and `blocked` when it waits on something outside this repository, such as a vendor, an external change, or an issue or PR in another repository:
 
   ```bash
   gh issue edit <n> --remove-label ready-for-agent --add-label needs-info
@@ -479,7 +524,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label
   gh issue edit <n> --remove-label ready-for-agent --add-label blocked
   ```
 
-- After either kind of `Blocked:` above, if the developer left a branch or a PR, the released issue reads as somebody's work, so tell the user that starting it again takes `take over #<n>`.
+- After a `Blocked:` that ends in `needs-info` or `blocked`, tell the user what starts the issue again if the developer left something. A branch you recorded, without a PR, goes on by itself once that label is gone and `ready-for-agent` is back. A PR, or a branch you could not record, reads as somebody's work and takes `take over #<n>`.
 - CI still red after the developer's two attempts: a [stop](#when-you-stop).
 - CI `green`, or `none` with `Blocked: none`: run [the danger check](#the-danger-check), then go to [Review](#4-review).
 
@@ -521,13 +566,15 @@ gh issue edit <n> --add-blocked-by <blocker>
 
 If `gh` rejects the flag as unknown, use the calls for an [older `gh`](#blockers-and-sub-issues). If a link cannot be made, the first row fits after all.
 
+Whatever the row, also [record the branch the developer leaves](#a-branch-the-lead-left) right before the release.
+
 Every comment below is posted with `gh issue comment <n> --body-file <file>`. Only a wait on PRs may start its comment with `Waits on PR #`: a later pass reads that line.
 
 #### One thing named holds nothing back
 
 Do not start the issue again by yourself. The work it waited on is merged or closed, or the link is missing, so nothing would hold the issue back, and the next developer could report the same. One such thing is enough, whatever else the report names.
 
-Comment the reason and what you found, [release](#claims) the issue, then:
+Comment the reason and what you found, [record the branch](#a-branch-the-lead-left), [release](#claims) the issue, then:
 
 ```bash
 gh issue edit <n> --remove-label ready-for-agent --add-label needs-info
@@ -535,7 +582,7 @@ gh issue edit <n> --remove-label ready-for-agent --add-label needs-info
 
 #### Something named is outside this repository
 
-Comment the reason, [release](#claims) the issue, then:
+Comment the reason, [record the branch](#a-branch-the-lead-left), [release](#claims) the issue, then:
 
 ```bash
 gh issue edit <n> --remove-label ready-for-agent --add-label blocked
@@ -546,7 +593,7 @@ Nothing ends this wait by itself, even if the report also names an open PR: a pe
 #### Open PRs, with or without open issues
 
 1. Comment on the issue. The first line of the file is exactly `Waits on PR #<a>: <reason>`, or `Waits on PR #<a>, PR #<b>: <reason>` for several. Name only the PRs before the colon; the links hold the issues.
-2. [Release](#claims) the issue. If the answer is not `RELEASED`, change no label.
+2. [Record the branch](#a-branch-the-lead-left), then [release](#claims) the issue. If the answer is not `RELEASED`, change no label.
 3. Add `blocked`, and leave the other labels alone: the issue **keeps** `ready-for-agent`, and `plan-approved` if it has it.
 
    ```bash
@@ -557,7 +604,7 @@ The issue stays in the backlog list, and `blocked` keeps every lead and develope
 
 #### Only open issues
 
-1. [Release](#claims) the issue, which removes `in-progress` and the assignee.
+1. [Record the branch](#a-branch-the-lead-left), then [release](#claims) the issue, which removes `in-progress` and the assignee.
 2. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
 3. Comment the reason. The file holds `Waits on #<blocker>: <reason>`.
 
