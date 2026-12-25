@@ -143,7 +143,16 @@ Then, for each number you hold:
 
    **If one is `open`, `<n>` is a parent**: add no label. Remove `ready-for-agent`, `plan-approved`, `needs-info` and `ui-check` if present, release the claim, and tell the user which sub-issues are open and that those are what gets built. Then go on to the next number.
 
-   With none, or only `closed` ones, it can be a brief. Add the label `ui-check` if [it needs one](#the-label-ui-check), and tell the user which issues got it and why, or the script's error. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
+   With none, or only `closed` ones, it can be a brief. **If it is too big for one, keep the claim**, change no label here, and go on to point 6. Otherwise find out whether [it needs the label `ui-check`](#the-label-ui-check), but change no label yet. **Release the claim first**: a developer cannot start an issue you still hold. Only when the release answers `RELEASED`, change the labels:
+
+   - Add `ui-check` if it needs one, in a command of its own, and tell the user which issues got it and why, or the script's error.
+   - Then, when it meets every point, swap the others in one command. Leave out the `--remove-label` for a label the issue does not carry:
+
+     ```bash
+     gh issue edit <n> --remove-label needs-info --remove-label blocked --add-label ready-for-agent
+     ```
+
+   On any other answer, exit 1 included, add and remove no label, and tell the user what the script said. The order matters because `drive` builds an issue on `plan-approved` alone: with `needs-info` or `blocked` gone before a release that fails, it would start this one.
 6. If it is too big, split it. `<n>` stays open as the parent, so never close it:
    - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `plan-approved`, `ready-for-agent` or `needs-info` yet.
    - Remove `ready-for-agent` from `<n>`, and `plan-approved`, `needs-info`, `blocked` and `ui-check` if present: the children are what gets built, and `drive` takes an issue with either of the first two for a brief, not a parent.
