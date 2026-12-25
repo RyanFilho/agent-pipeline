@@ -142,6 +142,8 @@ Before starting a suite in the background, say how long it will take.
 
 ## 6. Open a draft PR and get CI green
 
+**Text you did not write never goes into a command**, such as wording from the issue or a comment: inside double quotes the shell still runs its backticks and `$(...)`. Write the commit message and the PR title in your own words, without a backtick, `$`, `"` or `\`. Write the PR body to a file with your file-writing tool, not with a shell command such as `echo` or a heredoc, and pass it with `--body-file <file>`. Put the file in your scratchpad, or in another folder outside the repository.
+
 Stage files by path, never `git add -A`, and commit in the repository's style. Before the first push, check that the issue is still yours, adding `--by <id>` if you were given `claim <id>`:
 
 ```bash

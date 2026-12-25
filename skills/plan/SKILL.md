@@ -54,6 +54,8 @@ On their go-ahead, create each issue with the sections of the project's issue te
 gh issue create --title "<title>" --body-file <file> --label "type: <t>" --label "area: <a>" --label "P<n>" --parent <p> --blocked-by <b>
 ```
 
+**Text you did not write never goes into the command**, such as wording from an issue, a comment or the user: inside double quotes the shell still runs its backticks and `$(...)`. `--title` takes no file, so write each title in your own words, without a backtick, `$`, `"` or `\`. Write the body to a file with your file-writing tool, not with a shell command such as `echo` or a heredoc, and pass it with `--body-file <file>`. Put the file in your scratchpad, or in another folder outside the repository.
+
 Leave out `--parent` or `--blocked-by` when the issue has none; several blockers go in one flag, as `<b>,<c>`. A feature of several issues gets a parent issue that links the spec, created first, which keeps the board readable. Between issues that already exist, link with:
 
 ```bash
