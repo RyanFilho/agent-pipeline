@@ -46,8 +46,10 @@ To update, refresh the marketplace, then the plugin. The first command alone lea
 
 ```bash
 claude plugin marketplace update agent-pipeline
-claude plugin update agent-pipeline@agent-pipeline
+claude plugin update agent-pipeline@agent-pipeline --scope user
 ```
+
+Keep `--scope user`. Without it, in a project that enables the plugin, the command updates that project's record, reports success, and leaves the user install as it was.
 
 Then start a new session: a running one keeps the old instructions.
 
@@ -56,6 +58,32 @@ Then start a new session: a running one keeps the old instructions.
 To see what changed, run `claude plugin list`: the version it shows is the installed commit. Then open `https://github.com/RyanFilho/agent-pipeline/compare/<commit>...main`, which lists what came after it.
 
 After an update, run `/agent-pipeline:adopt` again in a project to bring its settings and permissions up to date. Update the plugin on every machine first: a teammate on an older version can lose an approval that the new version gives in another way.
+
+### If a project still runs an old version
+
+One machine can hold several installs of the plugin: the user one, and project ones that belong to a single folder. Older instructions here installed it with `--scope project`, and such an install can win over your up-to-date user install.
+
+**Which one is used.** Of the installs that apply to a folder, Claude Code uses the one that `claude plugin list --json` lists first, whatever its scope. The user install applies everywhere, and a project install applies to its own folder; the main checkout's also applies in its linked worktrees. This was seen on Claude Code 2.1.356. It is not documented, so a later version may differ.
+
+**Most project records are harmless.** Claude Code adds one by itself for each folder whose settings enable the plugin, so every project that adopted the pipeline has them. One listed after the user install is not used.
+
+**Find an old install.** Run `claude plugin list --json` and look for an `agent-pipeline@agent-pipeline` entry with `"scope": "project"` that comes before the `"scope": "user"` one, and whose `projectPath` is a folder you use. If there is no user entry, any project entry for a folder you use counts.
+
+**Remove it:**
+
+1. If there is no user install, make one first: `claude plugin install agent-pipeline@agent-pipeline`.
+2. In the folder that `projectPath` names, run:
+
+   ```bash
+   claude plugin uninstall agent-pipeline@agent-pipeline --scope project
+   ```
+
+3. That also deletes the plugin's line from the folder's `.claude/settings.json`, which your team shares. Put it back, under `enabledPlugins`: `"agent-pipeline@agent-pipeline": true`.
+4. Start a new session. Claude Code may add a project record again, now after the user install, where it does no harm.
+
+Records of deleted folders are never used and can stay. To remove one anyway, create the empty folder again and run the same uninstall in it.
+
+When you run `/agent-pipeline:adopt` again in a project, it points out a project install that wins there, and prints these steps. It removes nothing itself.
 
 ## Quick start
 

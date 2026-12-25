@@ -20,7 +20,12 @@ gh auth status
 gh repo view --json nameWithOwner,defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,visibility
 ```
 
-Stop and say so if this is not a git repository, has no GitHub remote, or `gh` is not signed in. If `.claude/agent-pipeline.md` already exists, this is an update: read it, and change only what is wrong or missing.
+Stop and say so if this is not a git repository, has no GitHub remote, or `gh` is not signed in. If `.claude/agent-pipeline.md` already exists, this is an update: read it, and change only what is wrong or missing. On an update, also run these, for the *Old plugin install* row in step 1:
+
+```bash
+claude plugin list --json
+git worktree list --porcelain
+```
 
 ## 1. Inspect (read only)
 
@@ -52,12 +57,22 @@ Find out each of these, and note where the answer came from:
 | Danger zones | paths where a wrong change is costly or hard to undo: migrations and seeds, auth, payments, infrastructure and deploy config, `.github/workflows/`, dependency manifests, public API contracts. Propose only the ones this repository has, with their real paths |
 | Open issues | `gh issue list --state open --limit 200 --json number,title,labels`. Agents take only issues labelled `ready-for-agent`, so existing ones wait until the user runs `/agent-pipeline:plan <n>` on them |
 | Deployed app, deployed version | only when *Verify after deploy* is `on`: the production URL in the README, the deploy workflow or its environment. For the version, list every workflow that deploys on push to the default branch: `workflow <file>`, or `workflow <file>, <file>` when there are several. When there is more than one, or one filters by `paths:` or `paths-ignore:`, say that verify waits only on the workflows a merge's files touch. Then offer the other form too: `command <cmd>` reading a `/version` route that serves the build's commit SHA, which the project would add if it lacks one. If the app already serves its SHA, suggest `command` |
+| Old plugin install | only on an update: the `agent-pipeline@agent-pipeline` entries in `claude plugin list --json`, in the order listed. The first one that applies to a folder is the one Claude Code uses there. An entry is a finding when its `scope` is `project`, its `projectPath` is this checkout or the repository's main checkout (the first `worktree` in `git worktree list --porcelain`; on Windows, ignore slash direction and letter case), and it comes before the `user` entry or there is no `user` entry. Any other project entry is normal, because Claude Code adds one itself for each folder that enables the plugin |
 
 ## 2. Show the findings, and ask once
 
 Show one table of what you will write into `.claude/agent-pipeline.md`, and mark each value *found* or *guessed*. Show the repository's visibility with it. Then ask, in one batch, for everything guessed: the commands, the merge method, the areas to serialise, the labels that get an Opus review, any Workflow setting you would move off its default, the **danger zones** (every hit stops the pipeline for the user, so the list stays short), and the project's **gates**, meaning rules every PR must meet that the reviewer will check. Offer gates you saw in the docs as suggestions.
 
 Also list what step 3 will change, so the user can strike items: labels to rename and to create, templates to add (and whether they want the optional *Human check* template), for a public repository "`ready-for-agent` left out of the issue templates", the CLAUDE.md exception and split, CI filters, and protection for a default branch that has none.
+
+If step 1 found an old plugin install, include it: this project may be running that copy instead of the user's up-to-date one. Give its `version` and `projectPath`, and print these steps for the user:
+
+1. Only if there is no `user` entry: `claude plugin install agent-pipeline@agent-pipeline`
+2. In the `projectPath` folder: `claude plugin uninstall agent-pipeline@agent-pipeline --scope project`
+3. Put back the line this deletes from that folder's `.claude/settings.json`, under `enabledPlugins`: `"agent-pipeline@agent-pipeline": true`
+4. Start a new session
+
+Run none of them yourself, and never edit `installed_plugins.json`. If step 1 found no such install, say nothing about installs.
 
 ## 3. Make the changes on a branch
 
