@@ -136,15 +136,17 @@ Words **select** when they say which issues to take, and in what order. They are
 
 ### Backlog mode
 
-The work set is every open issue labelled `ready-for-agent`. Nothing is planned and no plan is approved: these issues were filed as ready, and the developer's preflight checks each brief.
+The work set is every open issue labelled `ready-for-agent`. Nothing is planned and no plan is approved: these issues were filed as ready, and the developer's preflight checks each brief. One call reads them with their blockers, again on every pass:
+
+```bash
+gh issue list --label ready-for-agent --state open --limit 200 --json number,title,labels,assignees,blockedBy
+```
+
+An issue is blocked while a node in its `blockedBy` has the `state` `OPEN`; [closed ones stay in the list](#blockers-and-sub-issues) and do not count.
 
 ### Backlog mode, narrowed
 
-Start from the same set, and keep the issues the words describe:
-
-```bash
-gh issue list --label ready-for-agent --state open --limit 200 --json number,title,labels,assignees
-```
+Start from the same set, read with the same call, and keep the issues the words describe:
 
 - **The words only narrow or order that set.** They never add an issue without `ready-for-agent`, and never lift a limit: three in flight, serialised areas, blockers. If they name issues that are not ready, say so and leave those.
 - **Before you start a lane, say in one line which issues you understood**, in order, and carry on without waiting.
@@ -164,8 +166,7 @@ For a key or link from another tracker, read the ticket with a connector this se
 First [archive the lanes that are finished](#6-archive-finished-lanes) and take [one look at the default branch](#one-look-at-the-default-branch). Then read each issue in the work set, and take the first row that matches:
 
 ```bash
-gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences
-gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
+gh issue view <n> --json number,title,state,stateReason,labels,assignees,body,closedByPullRequestsReferences,blockedBy,subIssues
 gh pr list --state open --limit 200 --json number,headRefName,body,isDraft,author,isCrossRepository
 git ls-remote --heads origin
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
@@ -182,7 +183,8 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | `needs-approval` | [Approval](#2-approval) if no PR names it, the [danger stop](#the-danger-check) if one does. Ask again |
 | `blocked`, `deferred` or `ready-for-human` | Not an agent's. Say why and leave it |
 | `needs-info`, and the newest comment starts with `Plan blocked: `, not counting claim comments | [A blocked plan waits](#a-blocked-plan-waits): a stop. Ask again, and start nothing |
-| open sub-issues | A parent: drive the children. When none is open, close it with a comment listing their PRs |
+| a sub-issue whose `state` is `OPEN` | A parent: drive those children |
+| sub-issues, none `OPEN`, and it is [a finished parent](#blockers-and-sub-issues) | Close it with a comment listing the children's PRs |
 | open PR, not a draft | [Finish](#5-finish) |
 | open PR, a draft | [Review](#4-review). Without a session tool and with no pasted report, [read GitHub first](#without-a-session-tool) |
 | a branch, no PR | [Implement](#3-implement), in flight or stale |
@@ -190,6 +192,39 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | anything else, `needs-info` included | [Plan](#1-plan) |
 
 A sub-issue is planned with its parent, never by itself: if one lacks `plan-approved`, its parent's plan is not approved yet, so go to [Approval](#2-approval) for the parent. [Without a session tool](#without-a-session-tool), `ready-for-agent` counts as approved here too.
+
+### Blockers and sub-issues
+
+`blockedBy` and `subIssues` list issues under `nodes`, each with its `number` and `state`. **Only the nodes whose `state` is `OPEN` count.** Closed ones stay in the list, so never go by `totalCount`.
+
+**A finished parent** has sub-issues and none is open, but so has a ticket whose children the plan dropped, and closing that one would lose its work. It is finished only when all three hold:
+
+- it carries neither `plan-approved` nor `ready-for-agent`: those mark an issue that is itself a brief, and a parent never has them
+- its own `stateReason` is not `REOPENED`: somebody who reopened it wants more done
+- at least one child was built: `gh issue view <child> --json stateReason` reads `COMPLETED`, not `NOT_PLANNED`
+
+Otherwise the row does not match: go on down the table.
+
+**Older `gh`.** Both fields and `--add-blocked-by` need GitHub CLI 2.94 or later. If `gh` rejects one as unknown, run the command again without it and use these instead:
+
+- **`blockedBy`:** this prints how many **open** blockers issue `<n>` has:
+
+  ```bash
+  gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by
+  ```
+
+- **`subIssues`:** here an open one reads `open`, in lower case:
+
+  ```bash
+  gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
+  ```
+
+- **`--add-blocked-by <blocker>`:** two calls, where `<id>` is what the first one prints:
+
+  ```bash
+  gh api repos/<owner>/<repo>/issues/<blocker> --jq .id
+  gh api repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by -X POST -F issue_id=<id>
+  ```
 
 ### A blocked plan waits
 
@@ -305,7 +340,7 @@ When it reports:
 
 The plan lane leaves a comment on the ticket that opens `## Plan`. Show the user that comment as written, and under it:
 
-- the issues it will build, from `gh issue view` on each: number, title, labels, blocked by
+- the issues it will build, from `gh issue view <n> --json number,title,labels,blockedBy` on each: number, title, labels, and as blockers only the `blockedBy` nodes whose `state` is `OPEN`
 - the danger zones the plan names, each with its paths, as a separate line that asks for approval of them by name
 
 With several tickets, label each one `needs-approval` as its plan arrives, and wait until no plan lane is working and no other can start yet. Then show every plan that waits in **one message**, one section per ticket, with any open questions from the other lanes. The user can answer each plan on its own.
@@ -327,7 +362,7 @@ gh issue list --label in-progress --state open --limit 200 --json number,title,l
 - **The limit:** keep at most **three** in flight. Count the issues in that list for which `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` prints `MINE … (build)`, even outside the work set, and your plan lanes at work. Another lead's issues do not count.
 - **The same file:** never start an issue whose brief names the same file as the brief of another issue in that list, whoever holds it.
 
-Drop an issue that is [held by another session](#claims), carries a label the settings list as not available, or has an open blocker (`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`). Never start two issues that carry the same serialised area, or whose briefs name the same file, in one go. Take them in the order the user's words set, if any; otherwise, and for ties, by priority, with an issue that has none after `P3`, then by lowest number.
+Drop an issue that is [held by another session](#claims), carries a label the settings list as not available, or has an open blocker: a `blockedBy` node whose `state` is `OPEN`, in what this pass read. A [closed one](#blockers-and-sub-issues) does not count. Never start two issues that carry the same serialised area, or whose briefs name the same file, in one go. Take them in the order the user's words set, if any; otherwise, and for ties, by priority, with an issue that has none after `P3`, then by lowest number.
 
 **Claim** each one before starting anything. Add one `--serial "<label>"` for each label the issue carries that the settings list under *Never two in flight at once*, and none if it carries none:
 
@@ -367,7 +402,7 @@ gh issue view <blocker> --json state,url
 gh issue view <n> --json blockedBy
 ```
 
-If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link. If the `url` is a pull request's, this section does not apply: treat the report as any other `Blocked:`.
+`blockedBy` lists closed blockers too, so take the state of `<blocker>` from the first call. If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link. If the `url` is a pull request's, this section does not apply: treat the report as any other `Blocked:`.
 
 **If the blocker is open:**
 
@@ -377,12 +412,7 @@ If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link.
    gh issue edit <n> --add-blocked-by <blocker>
    ```
 
-   The flag needs GitHub CLI 2.94 or later. If `gh` rejects it as unknown, make these two calls instead, where `<id>` is what the first one prints:
-
-   ```bash
-   gh api repos/<owner>/<repo>/issues/<blocker> --jq .id
-   gh api repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by -X POST -F issue_id=<id>
-   ```
+   If `gh` rejects the flag as unknown, use the calls for an [older `gh`](#blockers-and-sub-issues).
 
 2. [Release](#claims) the issue, which removes `in-progress` and the assignee.
 3. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
@@ -432,6 +462,8 @@ If `mergeStateStatus` is `BEHIND` or `DIRTY`, send the developer `PR #<m> is beh
 
 1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` right before you mark it ready. On anything but `MINE`, stop here and follow [Claims](#claims). On `MINE`: `gh pr ready <m>`.
 2. File each *Follow-up* from the developer's report and the reviewers' answers as an issue whose body is the follow-up plus `From PR #<m> for #<n>`. Give it one label from each group the settings list under *Every issue carries*, and **not** `ready-for-agent`: it is scope an agent proposed, so building it is the user's call.
+   - **Set no parent.** You drive a parent's open sub-issues and close it when none is left, so a follow-up linked there would be pulled into the run and keep the parent open.
+   - **Set a blocker only when the report says the follow-up must wait for another issue**, and `gh issue view <blocker> --json state` reads `OPEN`: `gh issue edit <follow-up> --add-blocked-by <blocker>`.
 3. Follow the settings' *Merge*:
    - **`human`** (the default): you are done with this issue. The PR waits for the user, who merges it; the issue keeps your claim until then. When the user says it is merged, or runs this command again, go on from item 4. If the user sends it back with comments, send the developer `Review on PR #<m>: address it, push, and report again.`
    - **`auto`**: run `gh pr checks <m> --watch --fail-fast`, because marking a PR ready can start checks. `no checks reported` is not red: if `gh run list --branch <head> --json name,status,headSha` shows no run on the head commit, the settings' *No CI checks* decides, and `blocked` means you do not merge. On green, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` again, right before the merge, and stop on anything but `MINE`. Then `gh pr merge <m> <merge method>`, confirm `gh pr view <m> --json state` reads `MERGED`, and delete the branch with `git push origin --delete <head>` (never `--delete-branch`, which fails while the developer's worktree has it checked out). [Release](#claims) the issue. If the PR opens with `Refs #<n>`, then run `gh issue edit <n> --add-label verify-after-deploy --remove-label ready-for-agent`. Never pass `--admin`, and never merge with a failing or pending check.
