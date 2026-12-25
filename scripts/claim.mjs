@@ -7,6 +7,8 @@
 //     [--build]                                  claim it to build, and label it in-progress
 //     [--serial "<label>"] ...                   with --build: not while another issue with it is built
 //     [--takeover]                               a person decided to take it from its holder
+//     [--takeover-by-hand]                       the same, but only from a claim by hand: a session
+//                                                that claimed the issue in the meantime keeps it
 //   node claim.mjs release <n> [--by <id>]       give it back
 //
 // --by defaults to CLAUDE_CODE_HOST_SESSION_ID, then CLAUDE_CODE_SESSION_ID. The owner is the
@@ -148,7 +150,7 @@ const whoBuildsIn = (label, n, before, isNew) => {
 // What a failure must add to its message, because something was already written.
 let unfinished = '';
 
-const take = ({ n, by, build, serial, takeover }, me) => {
+const take = ({ n, by, build, serial, takeover, takeoverByHand }, me) => {
   if (!canPush(me)) throw new Error(`${me} cannot push to this repository, so a claim would not count`);
   let target = readIssue(n);
   if (target.issue.state !== 'open') throw new Error(`#${n} is closed`);
@@ -166,21 +168,27 @@ const take = ({ n, by, build, serial, takeover }, me) => {
     return null;
   };
 
-  if (takeover) {
-    // What would still be ahead of this session once the others' claims on the issue are gone.
-    const [ahead] = claimsOver(target, parent, canPush).filter((claim) => claim.where !== THIS_ISSUE || claim.by === by);
+  const removeOtherAssignees = () => {
+    const people = logins(target.issue).filter((login) => login !== me);
+    if (people.length) editAssignees(n, 'DELETE', people);
+  };
+
+  if (takeover || takeoverByHand) {
+    // What is ahead of this session. --takeover first discounts the others' claims on the issue, which it releases.
+    const [ahead] = claimsOver(target, parent, canPush).filter((claim) => takeoverByHand || claim.where !== THIS_ISSUE || claim.by === by);
     const held = ahead && ahead.by !== by ? ahead : areaHolder(existing?.comment ?? Infinity);
     if (held) return heldLine(n, held);
+  } else {
+    const held = whoHolds(target, parent, me, canPush);
+    if (held && held.by !== by) return heldLine(n, held);
+  }
+  if (takeover) {
     const others = countedClaims(target, canPush).filter((claim) => claim.by !== by);
     if (others.length) {
       post(n, `Claim released: ${others.map((claim) => claim.comment).join(', ')}`, `A person decided that agent-pipeline session ${by} takes over this issue.`);
       unfinished = 'the other claims are released: run take --takeover again to finish';
     }
-    const people = logins(target.issue).filter((login) => login !== me);
-    if (people.length) editAssignees(n, 'DELETE', people);
-  } else {
-    const held = whoHolds(target, parent, me, canPush);
-    if (held && held.by !== by) return heldLine(n, held);
+    removeOtherAssignees();
   }
 
   let posted;
@@ -209,6 +217,8 @@ const take = ({ n, by, build, serial, takeover }, me) => {
   const held = areaHolder(posted ?? existing.comment);
   if (held) return lose(held);
 
+  // Only now: an assignee may be the person whose session was first.
+  if (takeoverByHand) removeOtherAssignees();
   editAssignees(n, 'POST', [me]);
   if (build) gh(`${REPO}/issues/${n}/labels`, '-X', 'POST', '-f', `labels[]=${LOCK}`);
   const building = build || own.some((claim) => claim.kind === 'build');
@@ -232,13 +242,14 @@ const release = ({ n, by }, me) => {
   return `RELEASED #${n}`;
 };
 
-const USAGE = 'usage: node claim.mjs (show | take | release) <n> [--by <id>], and for take [--build] [--serial "<label>"] [--takeover]';
+const USAGE = 'usage: node claim.mjs (show | take | release) <n> [--by <id>], and for take [--build] [--serial "<label>"] [--takeover | --takeover-by-hand]';
 const parse = (args) => {
   const options = { serial: [] };
   const words = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '--build' || arg === '--takeover') options[arg.slice(2)] = true;
+    else if (arg === '--takeover-by-hand') options.takeoverByHand = true;
     else if (arg === '--by' || arg === '--serial') {
       const value = args[++i];
       if (!value?.trim() || value.startsWith('--')) throw new Error(`${arg} needs a value`);
@@ -248,7 +259,8 @@ const parse = (args) => {
   }
   const [command, number] = words;
   if (words.length !== 2 || !['show', 'take', 'release'].includes(command) || !/^[1-9]\d*$/.test(number)) throw new Error(USAGE);
-  if (command !== 'take' && (options.build || options.takeover || options.serial.length)) throw new Error(`${command} takes only --by\n${USAGE}`);
+  if (command !== 'take' && (options.build || options.takeover || options.takeoverByHand || options.serial.length)) throw new Error(`${command} takes only --by\n${USAGE}`);
+  if (options.takeover && options.takeoverByHand) throw new Error('use --takeover or --takeover-by-hand, not both');
   if (options.serial.length && !options.build) throw new Error('--serial needs --build');
   // GitHub reads a comma as "and": the search would find nothing, and look like a free area.
   if (options.serial.some((label) => label.includes(','))) throw new Error('--serial takes one label: repeat it for more');

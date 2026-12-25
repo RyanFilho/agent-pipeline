@@ -82,8 +82,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label
 ```
 
 - `MINE`: carry on.
-- `HELD` that ends in `by hand` and names only the signed-in user (`gh api user --jq .login`): the user claimed it by hand for you, or an older lead did. Run the same command again with `--takeover` added. If that still says `HELD`, stop as below.
-- Any other `HELD`, including one by hand that names someone else or `unknown`: stop and report `Blocked: claimed by <holder>`. Never add `--takeover` here.
+- `HELD` that ends in `by hand` and names only the signed-in user (`gh api user --jq .login`): the user claimed it by hand for you, or an older lead did. Run the same command again with `--takeover-by-hand` added. If that still says `HELD`, for example because another session claimed it in the meantime, stop as below.
+- Any other `HELD`, including one by hand that names someone else or `unknown`: stop and report `Blocked: claimed by <holder>`. Never add `--takeover` or `--takeover-by-hand` here.
 
 Three rules hold for every use of the script, here and in later steps:
 

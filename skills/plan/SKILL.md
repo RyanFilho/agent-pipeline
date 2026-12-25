@@ -82,7 +82,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>
 ```
 
 - `MINE`: carry on.
-- `HELD`: tell the user who holds the issue and since when (a claim by hand shows only its last activity), and ask whether to take it over. Only on a yes, run it again with `--takeover` added. On a no, or if it still says `HELD`, leave that issue alone.
+- `HELD`: tell the user who holds the issue and since when (a claim by hand shows only its last activity), and ask whether to take it over. Only on a yes, run it again with one option added: `--takeover-by-hand` if the `HELD` line you asked about ends in `by hand`, and `--takeover` if it names a session. On a no, or if it still says `HELD`, leave that issue alone.
 - Exit 1: tell the user the message and leave that issue alone. An error never means the issue is free.
 
 **Release it when you are done with it**, whatever the outcome: ready, waiting on something, split, or given up. After a failed `take`, release it too, because the claim may already be posted:

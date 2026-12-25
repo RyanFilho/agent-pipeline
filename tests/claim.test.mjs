@@ -103,7 +103,8 @@ test('refuses arguments it does not understand', (t) => {
   const hub = github(t, { 1: {} });
   for (const args of [[], ['show'], ['show', 'x'], ['grab', '1'], ['show', '1', '2'], ['take', '1', '--force'],
     ['take', '1', '--by'], ['take', '1', '--by', '--build'], ['take', '1', '--by', 'a b'], ['take', '1', '--serial', AREA],
-    ['take', '1', '--build', '--serial'], ['take', '1', '--build', '--serial', 'a,b'], ['release', '1', '--build']]) {
+    ['take', '1', '--build', '--serial'], ['take', '1', '--build', '--serial', 'a,b'], ['release', '1', '--build'],
+    ['show', '1', '--takeover-by-hand'], ['release', '1', '--takeover-by-hand'], ['take', '1', '--takeover', '--takeover-by-hand']]) {
     refuses(hub.claim(args, { CLAUDE_CODE_SESSION_ID: 'a' }), /^claim: /);
   }
   assert.equal(hub.read().calls, 0);
@@ -249,6 +250,40 @@ test('--takeover does not take an issue held through its parent or its area', (t
   assert.equal(hub.read().writes, 0);
 });
 
+test('--takeover-by-hand leaves an issue that a session claimed in the meantime alone', (t) => {
+  const hub = github(t, { 1: { labels: ['in-progress'], assignees: ['ann'], comments: [['ann', 'Claim: a (build)']] } });
+  says(hub.claim(['take', '1', '--build', '--takeover-by-hand', '--by', 'b']), 'HELD #1 by ann (a) since t100 | last activity u1 | this issue');
+  assert.equal(hub.read().writes, 0);
+});
+
+test('--takeover-by-hand takes over an assignee and a bare in-progress, and releases nothing', (t) => {
+  const hub = github(t, { 1: { assignees: ['bob', 'ann'] }, 2: { labels: ['in-progress'] } });
+  for (const n of ['1', '2']) {
+    says(hub.claim(['take', n, '--build', '--takeover-by-hand', '--by', 'a']), `MINE #${n} a (build)`);
+    assert.deepEqual([hub.bodies(n), hub.labels(n), hub.assignees(n)], [['Claim: a (build)'], ['in-progress'], ['ann']]);
+  }
+});
+
+test('--takeover-by-hand: of two sessions at the same moment, the loser withdraws only its own claim', (t) => {
+  const hub = github(t, { 1: { labels: ['in-progress'], assignees: ['bob'] } }, { rivals: { before: [[1, 'bob', 'Claim: b (build)']] } });
+  says(hub.claim(['take', '1', '--build', '--takeover-by-hand', '--by', 'a']), 'HELD #1 by bob (b) since t100 | last activity u1 | this issue');
+  assert.deepEqual(hub.bodies(1), ['Claim: b (build)', 'Claim: a (build)', 'Claim released: 101']);
+  assert.deepEqual([hub.active(1), hub.labels(1), hub.assignees(1)], [['b build'], ['in-progress'], ['bob']]);
+});
+
+test('--takeover-by-hand does not take an issue held through its parent or its area', (t) => {
+  const hub = github(t, {
+    1: { parent: 2, assignees: ['bob'] },
+    2: { comments: [['bob', 'Claim: b (plan)']] },
+    3: { labels: [AREA, 'in-progress'] },
+    4: { labels: [AREA], comments: [['bob', 'Claim: b (build)']] },
+  });
+  const take = (n, ...more) => hub.claim(['take', n, '--build', '--takeover-by-hand', '--by', 'a', ...more]);
+  assert.match(take('1').stdout, /^HELD #1 by bob \(b\) .* parent #2\n$/);
+  assert.match(take('3', '--serial', AREA).stdout, /^HELD #3 by bob \(b\) .* on #4\n$/);
+  assert.equal(hub.read().writes, 0);
+});
+
 test('release gives the issue back, also when it is closed or waits on a deploy', (t) => {
   const mine = { assignees: ['ann', 'bob'], comments: [['ann', 'Claim: a (plan)'], ['ann', 'Claim: a (build)']] };
   const hub = github(t, {
@@ -300,11 +335,13 @@ test('any gh failure is an error, and the same command run again finishes the jo
     3: { labels: ['in-progress'], assignees: ['ann'], comments: [['ann', 'Claim: a (build)']] },
     4: { assignees: ['bob'], comments: [['bob', 'Claim: b (plan)']] },
     5: { parent: 2 },
+    6: { labels: ['in-progress'], assignees: ['bob'] },
   };
   for (const [args, done] of [
     ['show 5', 'FREE #5'],
     [`take 1 --build --serial`, 'MINE #1 a (build)'],
     ['take 4 --takeover', 'MINE #4 a (plan)'],
+    ['take 6 --takeover-by-hand', 'MINE #6 a (plan)'],
     ['release 3', 'RELEASED #3'],
   ]) {
     const command = [...words(args), ...(args.endsWith('--serial') ? [AREA] : []), '--by', 'a'];
