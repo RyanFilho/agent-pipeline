@@ -189,6 +189,8 @@ The lead never starts a `verify-after-deploy` issue. It lists them at the end of
 
 It answers with one line per issue: `PASS`, `FAIL`, `WAITING` or `SKIPPED`.
 
+**A merged issue that waits on its deploy check no longer holds back the issues it blocks.** The label `verify-after-deploy` says that the work is merged, so the lead and the developer do not count that issue as a blocker. If the check fails, the label goes and the issue is a blocker again for whatever has not started; work already started carries on. A blocker in another repository, or one whose labels cannot be read, counts until it closes. So does every open blocker with a `gh` older than 2.94.
+
 ## A request, end to end
 
 ```mermaid
@@ -244,12 +246,12 @@ sequenceDiagram
 | Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
 | The plan needs several issues | the ticket becomes the parent, and the lead drives its sub-issues under the same limits as the backlog |
 | You split an issue with `/agent-pipeline:plan <n>` by hand | the original stays open as the parent and loses `ready-for-agent`. Its children carry `plan-approved`, because you approved the table, so driving the parent does not ask again |
-| An issue is blocked by another, or is part of one | GitHub's own blocked-by and sub-issue links hold it, never the issue's text. Only open blockers hold an issue back |
+| An issue is blocked by another, or is part of one | GitHub's own blocked-by and sub-issue links hold it, never the issue's text. Only open blockers hold an issue back, and not one that is merged and labelled `verify-after-deploy` |
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
 | A ticket cannot be planned | the lead comments `Plan blocked: <reason>`, releases the claim, labels it `needs-info` and asks you, while the other tickets carry on. It is planned again only after you answer, somebody comments on the ticket, or `needs-info` is removed. An edit to the body alone is not noticed |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
 | The developer finds the brief is not ready | it goes back through plan and approval once; a second time is a stop |
-| The developer finds that the issue waits on another open issue in the repository | the lead links it as a GitHub blocked-by link, releases the claim and keeps `ready-for-agent`. The first pass after the blocker closes can start it again; if the developer left a branch, that takes `take over #<n>`. If the named issue is already closed, it gets `needs-info` instead |
+| The developer finds that the issue waits on another open issue in the repository | the lead links it as a GitHub blocked-by link, releases the claim and keeps `ready-for-agent`. The first pass after the blocker closes, or is merged and labelled `verify-after-deploy`, can start it again; if the developer left a branch, that takes `take over #<n>`. If the named issue is already closed, or is merged and labelled `verify-after-deploy`, no link would hold the issue back: the lead comments the reason, releases the claim and labels it `needs-info` instead, and does not start it again by itself |
 | The issue waits on something outside the repository's issues, such as a vendor or an issue in another repository | the lead labels it `blocked` and takes it out of the backlog. Nothing removes that label by itself: you do, when the wait is over, and put `ready-for-agent` back |
 | A second lead is started on the ticket | it plans, builds, labels and reviews nothing. It names the holder and asks whether to take the ticket over; in backlog mode it skips the issue |
 | You tell a lead to take an issue over | it releases the old claim by name and carries on from what GitHub shows. The old lead and its developer see at their next check that they lost the issue, and stop |
@@ -297,7 +299,7 @@ sequenceDiagram
 
 ## Requirements
 
-- A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in. Version 2.94 or later is recommended: it reads and sets blockers and sub-issues directly. With an older one the skills fall back to `gh api`, which gives the same result in more calls.
+- A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in. Version 2.94 or later is recommended: it reads and sets blockers and sub-issues directly. With an older one the skills fall back to `gh api`, which gives the same result in more calls, except that a blocker labelled `verify-after-deploy` still holds back the issues it blocks.
 - **The Claude desktop app** for the automatic part: `/agent-pipeline:drive` starts the plan and implement lanes with the app's session tools. In a plain terminal, the lead tells you what to run: `/agent-pipeline:plan <n>` with you in the session, then, for each ready issue, `/agent-pipeline:implement <n> claim <id>` in a session and git worktree of its own. The lead claims the issue first and fills in the `<id>`. Paste the developer's report back to the lead, and the lead's messages to the developer. If you only run `drive` again, it reads the PR: once the checks have finished green it goes on to the danger check and review, and otherwise it lists the issue as waiting on the developer. An issue you never start stays claimed until you tell the lead to release it.
 - On Windows, Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads/win): the pipeline's commands are written for Bash.
 - Node.js, for the plugin's hooks (the commit guard, and the approval of its claim and danger check scripts) and its scripts.

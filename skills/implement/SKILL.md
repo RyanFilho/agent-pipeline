@@ -50,9 +50,17 @@ Stop and send the step 7 report with `Blocked:` filled in when any of these is t
 - it is labelled `verify-after-deploy`: it is built and merged, and waits only on a check against the deployed app
 - an open PR that counts, or a remote branch, already names it, which means another session is on it
 - it carries a label the settings list as not available
-- it has an open blocker: a node in `blockedBy` whose `state` is `OPEN`. Closed blockers stay in that list and do not count
+- it has an open blocker that counts: a node in `blockedBy` whose `state` is `OPEN`. Closed blockers stay in that list and do not count
 
-If `gh` rejects `blockedBy` as an unknown field, it is older than 2.94: run the `gh issue view` again without it, and read the number of open blockers with `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`. Above 0 means blocked.
+**An open blocker counts, unless it is an issue in this repository labelled `verify-after-deploy`**: that one is merged, so its work is already on the default branch. The label decides, whatever the *Verify after deploy* setting says now. For each open blocker whose `url` is in this repository, read its labels:
+
+```bash
+gh issue view <blocker> --json labels
+```
+
+When in doubt, the blocker counts: its labels cannot be read, its `url` is in another repository (do not look its number up here, where it is a different issue), or only the number of open blockers is known, as below. One blocker that counts is enough to stop, whatever the others carry.
+
+If `gh` rejects `blockedBy` as an unknown field, it is older than 2.94: run the `gh issue view` again without it, and read the number of open blockers with `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`. Above 0 means blocked, because that number does not say which issues they are.
 
 **Then check that the issue is ready**, because no person checked it before it reached you. It is ready when:
 
