@@ -27,6 +27,8 @@ A setting left out of this file takes its default.
 - **No CI checks:** `blocked`. CI runs on every PR.
 - **Merge:** `human`. A merge ships to every user of the plugin.
 - **Reviews:** `spec, code, security`
+- **Slots:** `5`
+- **Shared files:** `README.md`
 
 ## Labels
 
@@ -49,7 +51,7 @@ Paths where a change needs your say. `/agent-pipeline:drive` checks every PR's f
 
 | Zone | Paths |
 |---|---|
-| `guardrails` | `hooks/**`, `scripts/danger-check.mjs`, `templates/settings.json`, `templates/ruleset.json` |
+| `guardrails` | `hooks/**`, `scripts/danger-check.mjs`, `scripts/body-check.mjs`, `templates/settings.json`, `templates/ruleset.json` |
 | `release` | `.claude-plugin/**` |
 | `ci` | `.github/workflows/**` |
 
