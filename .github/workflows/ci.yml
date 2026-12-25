@@ -8,13 +8,29 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR replaces the run in flight. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.mjs
+      - run: npm install --global @anthropic-ai/claude-code
+      - run: claude plugin validate .
+
+  # Only on main, to keep a PR to one short job. A few tests run on Windows alone, so run the
+  # suite there before opening a PR that changes a hook or a script.
+  windows:
+    if: github.event_name == 'push'
+    runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -23,14 +39,3 @@ jobs:
           node-version: 22
       - run: node --test tests/*.test.mjs
         shell: bash
-
-  validate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: npm install --global @anthropic-ai/claude-code
-      - run: claude plugin validate .
