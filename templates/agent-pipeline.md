@@ -32,6 +32,7 @@ A setting left out of this file takes its default.
 - **Merge:** `human` <!-- default: /agent-pipeline:drive marks an approved PR ready and stops; a person merges it. Or auto: drive merges it once every reviewer approved and CI is green -->
 - **Reviews:** `spec, code, security` <!-- default: the reviewer agents that must approve every PR, run in parallel. Drop one, or add the name of another agent that answers APPROVED or CHANGES -->
 - **Slots:** `3` <!-- default: how many plan and implement lanes one /agent-pipeline:drive session keeps in flight at once. Or any whole number of 1 or more: more slots means more sessions, and more token use. "<N> slots" in the arguments of drive overrides it for one run -->
+- **Shared files:** `none` <!-- default: two issues whose briefs name the same file are never built at the same time. Or exact paths in backticks, separated by commas, no globs, such as `README.md`, `docs/settings.md`: issues that share only these files may run together. For a document that most changes touch, each in a different place. Not a lockfile, a migration or generated code, and not a changelog where every entry goes in the same spot: those conflict every time -->
 
 ## Labels
 
