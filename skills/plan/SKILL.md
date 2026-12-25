@@ -73,7 +73,7 @@ End with the table, now with issue numbers and labels, and one line: *Run `/agen
 
 ## Make an existing issue ready
 
-Issues filed from the project's templates start as `ready-for-agent`: the developer's preflight checks them against step 3 and hands back any that fall short, labelled `needs-info` with what is missing. Run this for those, for a developer's filed follow-ups (which carry no `ready-for-agent` until someone decides to build them), and for anything filed without a template.
+Issues filed from the project's templates start as `ready-for-agent`: the developer's preflight checks them against step 3 and hands back any that fall short, labelled `needs-info` with what is missing. Not so in a public repository, where anyone can file one: there they carry no `ready-for-agent`, and this section is how they get it. Run this for all of those, for a developer's filed follow-ups (which carry no `ready-for-agent` until someone decides to build them), and for anything filed without a template.
 
 **Claim each number before you change anything**, so that no other session plans or builds it meanwhile. Run each command as its own call, and write out the plugin's absolute path:
 

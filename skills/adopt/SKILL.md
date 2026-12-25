@@ -17,7 +17,7 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
 git rev-parse --show-toplevel
 git remote get-url origin
 gh auth status
-gh repo view --json nameWithOwner,defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed
+gh repo view --json nameWithOwner,defaultBranchRef,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,visibility
 ```
 
 Stop and say so if this is not a git repository, has no GitHub remote, or `gh` is not signed in. If `.claude/agent-pipeline.md` already exists, this is an update: read it, and change only what is wrong or missing.
@@ -29,6 +29,7 @@ Find out each of these, and note where the answer came from:
 | What | Where to look |
 |---|---|
 | Owner, repository, default branch | `gh repo view` above |
+| Visibility | `visibility` from `gh repo view` above. `PUBLIC` means that anyone can open an issue, and GitHub applies a template's labels even when the author has no permissions, so a template must not make an issue ready for an agent. `PRIVATE` and `INTERNAL` are treated alike: only people with access can open an issue |
 | Merge method | the methods the repository allows, then the history: `git log --first-parent -20 --format="%s %p" origin/<default>`. Two parents per commit means `--merge`; titles ending `(#<n>)` with one parent mean `--squash` |
 | Does a push to the default branch deploy? | `.github/workflows/*.yml` with `on: push` to that branch that deploy or release |
 | Build, fast tests, slow tests | what CI runs first, then `package.json` scripts, `Makefile`, `*.sln`, `pyproject.toml`, `go.mod`, `Cargo.toml`, the README and `CLAUDE.md`. Slow tests are the end-to-end or browser suite, if there is one |
@@ -54,15 +55,15 @@ Find out each of these, and note where the answer came from:
 
 ## 2. Show the findings, and ask once
 
-Show one table of what you will write into `.claude/agent-pipeline.md`, and mark each value *found* or *guessed*. Then ask, in one batch, for everything guessed: the commands, the merge method, the areas to serialise, the labels that get an Opus review, any Workflow setting you would move off its default, the **danger zones** (every hit stops the pipeline for the user, so the list stays short), and the project's **gates**, meaning rules every PR must meet that the reviewer will check. Offer gates you saw in the docs as suggestions.
+Show one table of what you will write into `.claude/agent-pipeline.md`, and mark each value *found* or *guessed*. Show the repository's visibility with it. Then ask, in one batch, for everything guessed: the commands, the merge method, the areas to serialise, the labels that get an Opus review, any Workflow setting you would move off its default, the **danger zones** (every hit stops the pipeline for the user, so the list stays short), and the project's **gates**, meaning rules every PR must meet that the reviewer will check. Offer gates you saw in the docs as suggestions.
 
-Also list what step 3 will change, so the user can strike items: labels to rename and to create, templates to add (and whether they want the optional *Human check* template), the CLAUDE.md exception and split, CI filters, and protection for a default branch that has none.
+Also list what step 3 will change, so the user can strike items: labels to rename and to create, templates to add (and whether they want the optional *Human check* template), for a public repository "`ready-for-agent` left out of the issue templates", the CLAUDE.md exception and split, CI filters, and protection for a default branch that has none.
 
 ## 3. Make the changes on a branch
 
 Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` with the name `adopt-agent-pipeline`. If it is unavailable, use `git worktree add` from `origin/<default>` with `--no-track`. Then `git switch -c chore/adopt-agent-pipeline origin/<default> --no-track`.
 
-1. **Settings file.** Copy `${CLAUDE_PLUGIN_ROOT}/templates/agent-pipeline.md` to `.claude/agent-pipeline.md` and fill it in from step 2. Delete the HTML comments, and keep it short: every pipeline session reads it. On an update, add any missing Workflow setting with its default, unless step 2 agreed otherwise, and the *Danger zones* section and the `needs-approval` and `plan-approved` label rows if they are missing. An older setup that merged every approved PR itself had no *Merge* setting: ask whether to keep that with `auto`, or move to `human`. An older setup used a `needs-triage` label as a gate before agents: drop it from the settings and the templates' `labels:`, and leave the label itself and its open issues to the user, who readies them with `/agent-pipeline:plan <n>`.
+1. **Settings file.** Copy `${CLAUDE_PLUGIN_ROOT}/templates/agent-pipeline.md` to `.claude/agent-pipeline.md` and fill it in from step 2. Delete the HTML comments, and keep it short: every pipeline session reads it. On an update, add any missing Workflow setting with its default, unless step 2 agreed otherwise, and the *Danger zones* section and the `needs-approval` and `plan-approved` label rows if they are missing. For a public repository, new or updated, the *Ready for an agent* row reads `` `ready-for-agent`, added by a maintainer only: the repository is public, so the issue templates do not set it ``. An older setup that merged every approved PR itself had no *Merge* setting: ask whether to keep that with `auto`, or move to `human`. An older setup used a `needs-triage` label as a gate before agents: drop it from the settings and the templates' `labels:`, and leave the label itself and its open issues to the user, who readies them with `/agent-pipeline:plan <n>`.
 
    Then check that the danger zones can be read. Anything but `clear` or a `DANGER` line is a mistake in the table:
 
@@ -80,7 +81,13 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
    - **Rename** each existing label that plays a pipeline role to the pipeline's name, so open issues keep it and no mapping is needed: `gh label edit "<old>" --name "<new>" --description "<text>"`. If the user wants to keep a name (other tools rely on it, say), record a mapping in the settings file instead.
    - **Create** each label still missing: `gh label create "<name>" --color <hex> --description "<text>"`, and the `area:` labels agreed in step 2. Skip `verify-after-deploy` unless that setting is `on`.
    - Never delete a label.
-4. **Issue templates.** If `.github/ISSUE_TEMPLATE/` is empty or missing, copy `${CLAUDE_PLUGIN_ROOT}/templates/ISSUE_TEMPLATE/*.yml`. If templates exist, add only the missing sections (*Acceptance criteria*, *Where in the code*, *Out of scope*, *Verify*), add `ready-for-agent` to their `labels:`, and keep the rest. Then:
+4. **Issue templates.** If `.github/ISSUE_TEMPLATE/` is empty or missing, copy `${CLAUDE_PLUGIN_ROOT}/templates/ISSUE_TEMPLATE/*.yml`. If templates exist, add only the missing sections (*Acceptance criteria*, *Where in the code*, *Out of scope*, *Verify*), and keep the rest. Then:
+   - **`ready-for-agent`, private or internal repository:** the copies keep it in their `labels:`, and templates that already exist get it added.
+   - **`ready-for-agent`, public repository:** remove it from the `labels:` of every template, copied or already there, and keep the other labels. If templates that were already there had it, anyone may have filed issues that carry it. List those, with their authors, and ask the user which ones lose the label. Remove it from no issue unasked:
+
+     ```bash
+     gh issue list --label ready-for-agent --state open --limit 200 --json number,title,author
+     ```
    - *Verify after deploy* `on`: append `${CLAUDE_PLUGIN_ROOT}/templates/verify-after-deploy-field.yml`, without its comment, to the end of each template's `body:`.
    - *Visual QA* `none`: drop the screens, themes and widths from the *Verify* field's description and placeholder.
    - If the user wants it, copy `${CLAUDE_PLUGIN_ROOT}/templates/human-check.yml`, without its comment, to `.github/ISSUE_TEMPLATE/human-check.yml`. It files `ready-for-human` checks, which agents never take.
@@ -91,7 +98,7 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
    - Write a plan file in your scratchpad (the format is in the header of `${CLAUDE_PLUGIN_ROOT}/scripts/split-claude-md.mjs`). It moves each subsystem's detail into a rule with matching `paths:`, and keeps what every session needs: how to run, build and test, the architecture in brief, conventions, and a table of the rules.
    - Run it with `--dry-run` first, then for real, then check that the result reads well.
 
-   Then append `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md`, adjusted to the project's labels. If the file already has an *Agent pipeline* section, update that one instead of adding a second: bring in the template's new lines, drop the line about consulting the advisor, and keep the project's own changes.
+   Then append `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-section.md`, adjusted to the project's labels. For a public repository, add this sentence to its `ready-for-agent` line, right after "means an agent may build it.": *Only a maintainer decides that: this repository is public, so the issue templates do not add the label.* If the file already has an *Agent pipeline* section, update that one instead of adding a second: bring in the template's new lines, drop the line about consulting the advisor, and keep the project's own changes. Add the public repository's sentence there too if it is missing, but not where the project already says it in its own words.
 6. **CI.** If a workflow deploys or runs the full suite on changes that are only under `.claude/` or docs, show the user the `paths-ignore` lines that would skip it. Add them only if they agree.
 7. **Protect the default branch**, only if it has no protection and the user agrees. The deny list matches the text of a command, so it stops mistakes, not every way to write a push; GitHub's own rule does. `${CLAUDE_PLUGIN_ROOT}/templates/ruleset.json` blocks deletion and force pushes, and lets changes in only through a pull request, with no approval needed. Tell the user that it applies to them too, and at once, before the setup PR is merged:
 
@@ -131,6 +138,7 @@ Tell the user, in a few lines:
 - `/agent-pipeline:drive <issue number or idea>` in a session at the strongest model and high effort, in the permission mode the lanes should use: it plans the ticket, asks for approval, then builds and reviews it, and stops at a pull request ready to merge. Several numbers work too: `/agent-pipeline:drive 12 15 18`
 - `/agent-pipeline:drive` with no argument, to build every issue already labelled `ready-for-agent`, or with words that pick some of them: `/agent-pipeline:drive only the bugs, P1 first`
 - `/agent-pipeline:plan <idea>` to plan in conversation instead, or `/agent-pipeline:plan <n> <n>` to make existing issues ready
+- for a public repository: new issues wait until a maintainer adds `ready-for-agent` or runs `/agent-pipeline:plan <n>`
 - when *Verify after deploy* is `on`: `/agent-pipeline:verify` after each deploy, by hand or as a scheduled task, to close the issues waiting on one
 
 Once the PR is merged, remove the worktree: `ExitWorktree` with remove, or `git worktree remove <path>` if you used `git worktree add`. Removal can fail and leave the folder behind with a stale `.git` file while git no longer lists the worktree. If it does, tell the user and, with their go-ahead, delete that folder, then run `git worktree prune` and `git branch -D chore/adopt-agent-pipeline`.
