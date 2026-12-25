@@ -70,7 +70,7 @@ export const whoHolds = (target, parent, me, canPush) => {
 };
 
 const REPO = 'repos/{owner}/{repo}';
-const gh = (...args) => {
+export const gh = (...args) => {
   try {
     return execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (error) {
@@ -82,7 +82,8 @@ const list = (endpoint) => gh(endpoint, '--paginate', '--jq', '.[] | @json')
   .split('\n').filter((row) => row.trim()).map((row) => JSON.parse(row));
 
 const permissions = new Map();
-const canPush = (login) => {
+/** Whether that person can push. Throws, with `notFound` set, for a login GitHub does not know. */
+export const canPush = (login) => {
   if (!permissions.has(login)) {
     const { permission } = JSON.parse(gh(`${REPO}/collaborators/${encodeURIComponent(login)}/permission`));
     permissions.set(login, permission === 'admin' || permission === 'write');

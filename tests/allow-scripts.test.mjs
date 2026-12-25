@@ -9,6 +9,7 @@ const windows = process.platform === 'win32';
 const root = plugin.replaceAll('\\', '/');
 const claim = `${root}/scripts/claim.mjs`;
 const danger = `${root}/scripts/danger-check.mjs`;
+const body = `${root}/scripts/body-check.mjs`;
 
 const send = (input, pluginRoot = plugin) =>
   run('hooks/allow-scripts.mjs', [], { input, env: { ...process.env, CLAUDE_PLUGIN_ROOT: pluginRoot } });
@@ -34,6 +35,7 @@ for (const tool of TOOLS) {
       [claim, 'show 7 --by local_1'],
       [claim, 'take 7 --build --serial "area: skills"'],
       [claim, 'release 7'],
+      [body, '7'],
       [danger, '--pr 7'],
       [danger, '--files "a b.md" src/[id]/page.tsx'],
     ]) for (const quote of ['"', "'", '']) approves(`node ${quote}${script}${quote} ${args}`, tool);
