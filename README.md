@@ -243,6 +243,8 @@ sequenceDiagram
 | Your words describe existing issues (`for every ready ticket without blockers`) | they narrow or order the `ready-for-agent` issues. They never add an issue, lift a limit or file a ticket. The lead says which issues it understood and carries on; if none match, it stops |
 | Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
 | The plan needs several issues | the ticket becomes the parent, and the lead drives its sub-issues under the same limits as the backlog |
+| You split an issue with `/agent-pipeline:plan <n>` by hand | the original stays open as the parent and loses `ready-for-agent`. Its children carry `plan-approved`, because you approved the table, so driving the parent does not ask again |
+| An issue is blocked by another, or is part of one | GitHub's own blocked-by and sub-issue links hold it, never the issue's text. Only open blockers hold an issue back |
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
 | A ticket cannot be planned | the lead comments `Plan blocked: <reason>`, releases the claim, labels it `needs-info` and asks you, while the other tickets carry on. It is planned again only after you answer, somebody comments on the ticket, or `needs-info` is removed. An edit to the body alone is not noticed |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
@@ -295,7 +297,7 @@ sequenceDiagram
 
 ## Requirements
 
-- A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in.
+- A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in. Version 2.94 or later is recommended: it reads and sets blockers and sub-issues directly. With an older one the skills fall back to `gh api`, which gives the same result in more calls.
 - **The Claude desktop app** for the automatic part: `/agent-pipeline:drive` starts the plan and implement lanes with the app's session tools. In a plain terminal, the lead tells you what to run: `/agent-pipeline:plan <n>` with you in the session, then `/agent-pipeline:implement <n>` in a session per issue, each in its own git worktree.
 - On Windows, Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads/win): the pipeline's commands are written for Bash.
 - Node.js, for the plugin's hooks (the commit guard, and the approval of its claim and danger check scripts) and its scripts.
