@@ -268,4 +268,4 @@ If a PR exists, look for review feedback before you carry on. This shows when ea
 gh pr view <m> --json comments,reviews,commits
 ```
 
-Of [the feedback that counts](#whose-comments-count), take only what is newer than the PR's last commit: a comment's `createdAt`, or a review's `submittedAt`, against `committedDate` of the last entry in `commits`. If any is left, handle it [as review feedback](#when-the-lead-sends-review-feedback). If none is, there is no feedback to handle: carry on from the first step that is not done.
+Of [the feedback that counts](#whose-comments-count), take only what is newer than the PR's last commit: a comment's `createdAt`, or a review's `submittedAt`, against `committedDate` of the last entry in `commits`. If any of it asks for a change, handle it [as review feedback](#when-the-lead-sends-review-feedback). Otherwise there is no feedback to handle: carry on from the first step that is not done.
