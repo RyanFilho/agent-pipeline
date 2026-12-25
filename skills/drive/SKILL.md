@@ -251,15 +251,54 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label
 
 - `Blocked: not ready - …`, the first time: comment the reason on the issue, [release](#claims) it, then remove `plan-approved` and `ready-for-agent`, and send it through [Plan](#1-plan) and [Approval](#2-approval) again. A second time is a [stop](#when-you-stop).
 - `Blocked: claimed by …`: somebody took the issue over. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` and follow [Claims](#claims); write nothing on the issue.
-- Any other `Blocked:`: comment the reason and [release](#claims) the issue, then change its labels. Use `needs-info` for a question only a person can answer, and `blocked` when it waits on another issue or an outside change:
+- `Blocked:` names another issue in this repository that it waits on: follow [It waits on another issue](#it-waits-on-another-issue).
+- Any other `Blocked:`: comment the reason and [release](#claims) the issue, then change its labels. Use `needs-info` for a question only a person can answer, and `blocked` when it waits on something outside this repository's issues, such as a vendor, an external change or an issue in another repository:
 
   ```bash
   gh issue edit <n> --remove-label ready-for-agent --add-label needs-info
   ```
 
-  If the developer left a branch or a PR, the released issue reads as somebody's work, so tell the user that starting it again takes `take over #<n>`.
+  ```bash
+  gh issue edit <n> --remove-label ready-for-agent --add-label blocked
+  ```
+
+- After either kind of `Blocked:` above, if the developer left a branch or a PR, the released issue reads as somebody's work, so tell the user that starting it again takes `take over #<n>`.
 - CI still red after the developer's two attempts: a [stop](#when-you-stop).
 - CI `green`, or `none` with `Blocked: none`: run [the danger check](#the-danger-check), then go to [Review](#4-review).
+
+### It waits on another issue
+
+The order between issues lives in GitHub's blocked-by links, which clear themselves when the blocker closes. The `blocked` label does not, so never use it for this. Read the issue the report names, and the links that exist:
+
+```bash
+gh issue view <blocker> --json state,url
+gh issue view <n> --json blockedBy
+```
+
+If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link. If the `url` is a pull request's, this section does not apply: treat the report as any other `Blocked:`.
+
+**If the blocker is open:**
+
+1. Link it, unless it is already among the links:
+
+   ```bash
+   gh issue edit <n> --add-blocked-by <blocker>
+   ```
+
+   The flag needs GitHub CLI 2.94 or later. If `gh` rejects it as unknown, make these two calls instead, where `<id>` is what the first one prints:
+
+   ```bash
+   gh api repos/<owner>/<repo>/issues/<blocker> --jq .id
+   gh api repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by -X POST -F issue_id=<id>
+   ```
+
+2. [Release](#claims) the issue, which removes `in-progress` and the assignee.
+3. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
+4. Comment the reason: `gh issue comment <n> --body "Waits on #<blocker>: <reason>"`.
+
+*Choose* drops the issue while the link is open, and the next pass after the blocker closes can start it. If the report names several open issues, link each one.
+
+**If the blocker is already closed, or the link cannot be made:** do not link it and do not start the issue again by yourself. Comment what you found, release the issue, then remove `ready-for-agent` and add `needs-info` with the command above.
 
 ### The danger check
 

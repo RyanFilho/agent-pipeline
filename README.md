@@ -209,6 +209,8 @@ sequenceDiagram
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
 | The developer finds the brief is not ready | it goes back through plan and approval once; a second time is a stop |
+| The developer finds that the issue waits on another open issue in the repository | the lead links it as a GitHub blocked-by link, releases the claim and keeps `ready-for-agent`. The first pass after the blocker closes can start it again; if the developer left a branch, that takes `take over #<n>`. If the named issue is already closed, it gets `needs-info` instead |
+| The issue waits on something outside the repository's issues, such as a vendor or an issue in another repository | the lead labels it `blocked` and takes it out of the backlog. Nothing removes that label by itself: you do, when the wait is over, and put `ready-for-agent` back |
 | A second lead is started on the ticket | it plans, builds, labels and reviews nothing. It names the holder and asks whether to take the ticket over; in backlog mode it skips the issue |
 | You tell a lead to take an issue over | it releases the old claim by name and carries on from what GitHub shows. The old lead and its developer see at their next check that they lost the issue, and stop |
 | Two leads work in one repository | each has its own limit of three in flight. Serialised areas, and briefs that name the same file, are checked across all leads |
