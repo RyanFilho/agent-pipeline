@@ -49,7 +49,13 @@ claude plugin marketplace update agent-pipeline
 claude plugin update agent-pipeline@agent-pipeline
 ```
 
-Then start a new session: a running one keeps the old instructions. Or turn on auto-update for the marketplace in `/plugin`. After an update, run `/agent-pipeline:adopt` again in a project to bring its settings and permissions up to date. Update the plugin on every machine first: a teammate on an older version can lose an approval that the new version gives in another way.
+Then start a new session: a running one keeps the old instructions.
+
+**Every merge on `main` is a release.** There are no version numbers or release channels: whatever is on `main` reaches you at your next update. That is when you run the two commands above, or in the background if you turn on auto-update for the marketplace in `/plugin`. Auto-update is off unless you turn it on.
+
+To see what changed, run `claude plugin list`: the version it shows is the installed commit. Then open `https://github.com/RyanFilho/agent-pipeline/compare/<commit>...main`, which lists what came after it.
+
+After an update, run `/agent-pipeline:adopt` again in a project to bring its settings and permissions up to date. Update the plugin on every machine first: a teammate on an older version can lose an approval that the new version gives in another way.
 
 ## Quick start
 
@@ -242,6 +248,7 @@ sequenceDiagram
 - **The PR is a draft until it is approved.** CI needs a PR to run on and reviewers need one to read, so it opens early; marking it ready is the handoff to you.
 - **A second opinion starts fresh.** The consultant sees a short question and the code, not the developer's transcript, so it costs little and does not inherit the developer's assumptions.
 - **Instructions load on demand.** A short `CLAUDE.md`, plus rules scoped to file paths.
+- **Every merge on `main` is a release.** A merged fix reaches users without a release step, so a change that is not ready for users is not merged.
 
 ## Guardrails
 
