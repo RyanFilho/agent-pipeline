@@ -50,7 +50,7 @@ A claim says which session holds an issue, and a script decides it, not you. Ano
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
 ```
 
-**You hold an issue only while this prints `MINE`.** Never plan, approve, build, resume, review, mark ready, merge, label or release an issue you do not hold. The only exceptions are the rows for closed and merged issues in [the stage of an issue](#the-stage-of-an-issue). A claim on a parent holds its sub-issues.
+**You hold an issue only while this prints `MINE`.** Never plan, approve, build, resume, review, mark ready, merge, label or release an issue you do not hold. The only exceptions are the rows for closed and merged issues in [the stage of an issue](#the-stage-of-an-issue), and the release after [a failed `take`](#a-failed-take). A claim on a parent holds its sub-issues.
 
 Run it for each issue on every pass, and again before you act on a lane's report, a reviewer's answer or the user's answer: somebody may have taken the issue over while you waited. If it is no longer `MINE`, do nothing more on it and send its lane nothing.
 
@@ -60,7 +60,7 @@ Run it for each issue on every pass, and again before you act on a lane's report
 | `FREE` | Nobody holds it. [Plan](#1-plan) and [Implement](#3-implement) claim it themselves; before any other row that acts on it, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>` and go on only on `MINE` |
 | `FREE`, but an open PR (not from a fork) or a branch [names the issue](#the-stage-of-an-issue) | It is somebody's work without a claim. Treat it as `HELD`, and name the PR's author |
 | `HELD` | Another session or person has it. See below |
-| exit 1 | Never `FREE`. Leave the issue alone and show the user the message. If the message says to run `take` again to finish, do that once first |
+| exit 1 | Never `FREE`. Leave the issue alone and show the user the message. If it was `take` that failed, do what [a failed `take`](#a-failed-take) says first |
 
 **`HELD` in ticket mode** is a [stop](#when-you-stop). Name the holder, since when, the last activity, and the branch or PR if there is one; a claim by hand has no start. Look the holder's session id up with the session tool. Recommend taking over only if that session is archived or gone, and otherwise recommend leaving the issue. A session the tool does not list may be on another machine: count it as gone only when the holder is the signed-in user, and say in the question that you could not see it. Go on with the rest of the work set.
 
@@ -81,6 +81,28 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
 ```
 
 It removes `in-progress` and the assignee, so never edit those yourself. Release first, then add or remove the other labels in the same step. If it answers `HELD` or exits 1, change no label; only the row for a merged PR says otherwise. An issue that waits on the user's answer, approval or merge keeps its claim, except a ticket whose [plan is blocked](#a-blocked-plan-waits).
+
+### A failed `take`
+
+A `take` that exits 1 may have posted its claim already, and that claim stays active until it is released. The message says what to do:
+
+| The message says | What you do |
+|---|---|
+| to run `take` again, or `take --takeover` again | Run the same command, with the same options, once more and no more than once. Then use the table below |
+| only to run `release` | Do not retry. Run the release below once, then leave the issue alone and show the user the message |
+| neither | No retry and no release: this `take` posted no claim. Leave the issue alone and show the user the message |
+
+| The retry | What you do |
+|---|---|
+| `MINE` | Carry on, and release nothing |
+| any `HELD`, also by a parent, an `area` or `by hand` | Run the release below once, and only then follow the `HELD` answer as usual |
+| exit 1 again | If either message named `release`, run the release below once. Then leave the issue alone and show the user the message |
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
+```
+
+It withdraws only this session's claims on the issue, the one from planning included. `RELEASED`, `HELD` and `FREE` are all fine here. If it exits 1, change no label, and add its message to what you show the user. If the released issue has a branch or a PR, it now reads as somebody's work, so tell the user that starting it again takes `take over #<n>`.
 
 ## What to drive
 
