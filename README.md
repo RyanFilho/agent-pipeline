@@ -78,6 +78,7 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 | `/agent-pipeline:verify [n…]` | **Verifier**: after a deploy, runs each waiting *Verify after deploy* check against the live app | a closed issue with evidence, or one handed back as `needs-info` |
 | `/agent-pipeline:adopt` | **Setup**: prepares a repository | a PR |
 | danger check script | matches a PR's files against the project's danger zones | `clear`, or the zones it touches |
+| claim script | claims an issue for one session, by comments on the issue: the earliest active claim wins | `MINE`, `FREE`, `HELD` with the holder, or `RELEASED` |
 | commit guard hook | refuses commits of local Claude config, and commits that introduce broken encoding | an error message Claude can act on |
 
 ## When `drive` stops
@@ -273,7 +274,7 @@ sequenceDiagram
 skills/           drive, plan, implement, verify, adopt
 agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, consultant.md
 hooks/            hooks.json, guard-commit.mjs
-scripts/          danger-check.mjs, merge-settings.mjs, split-claude-md.mjs
+scripts/          danger-check.mjs, claim.mjs, merge-settings.mjs, split-claude-md.mjs
 tests/            for the scripts, the hook and the permission rules: node --test tests/
 templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
                   verify-after-deploy-field.yml, human-check.yml
