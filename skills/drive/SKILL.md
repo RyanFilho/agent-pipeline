@@ -58,7 +58,7 @@ Run it for each issue on every pass, and again before you act on a lane's report
 |---|---|
 | `MINE #<n> <id> (plan)` or `(build)` | Carry on. `<id>` is the claim you pass to the implement lane |
 | `FREE` | Nobody holds it. [Plan](#1-plan) and [Implement](#3-implement) claim it themselves; before any other row that acts on it, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>` and go on only on `MINE` |
-| `FREE`, but an open PR or a branch names the issue | It is somebody's work without a claim. Treat it as `HELD`, and name the PR's author |
+| `FREE`, but an open PR (not from a fork) or a branch [names the issue](#the-stage-of-an-issue) | It is somebody's work without a claim. Treat it as `HELD`, and name the PR's author |
 | `HELD` | Another session or person has it. See below |
 | exit 1 | Never `FREE`. Leave the issue alone and show the user the message. If the message says to run `take` again to finish, do that once first |
 
@@ -136,12 +136,12 @@ First [archive the lanes that are finished](#6-archive-finished-lanes) and take 
 ```bash
 gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences
 gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
-gh pr list --state open --json number,headRefName,body,isDraft,author
+gh pr list --state open --limit 200 --json number,headRefName,body,isDraft,author,isCrossRepository
 git ls-remote --heads origin
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
 ```
 
-A PR names an issue when its body has `#<n>` not followed by another digit; a branch does when its ref has `/<n>-`.
+A PR names an issue when its body has `#<n>` not followed by another digit; a branch does when its ref has `/<n>-`. A PR with `isCrossRepository` `true` comes from a fork and **never names an issue**, whatever its body, branch or author: it changes no stage and no claim, and you never review it, mark it ready or merge it. [Name it to the user](#talking-to-the-user) instead.
 
 | GitHub shows | Stage |
 |---|---|
@@ -396,6 +396,8 @@ End each pass with one table, then the stops that wait on them:
 |---|---|---|---|---|
 
 Under it, in backlog mode, name each issue you skipped because [somebody else holds it](#claims), with its holder, and say that the user can answer `take over #<n>`.
+
+Name each open PR from a fork (`isCrossRepository` `true`) whose body has `#<n>` for an issue in the work set, in one line: its number, its author's login and the issue. Say that the pipeline does not act on that PR, and that the user decides about it. It is not a stop: put no label or comment on the PR or the issue for it.
 
 Name the lanes you archived, in one line. When a PR waits on the user's merge, add that its lanes are archived on the next pass: they say it is merged, or run this command again.
 
