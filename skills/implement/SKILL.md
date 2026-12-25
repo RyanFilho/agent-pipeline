@@ -35,13 +35,21 @@ git ls-remote --heads origin
 gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by
 ```
 
-`closedByPullRequestsReferences` lists the open and merged PRs that link this issue; in the `ls-remote` output, look for a branch named `<prefix>/<n>-<slug>`. Do not search PRs by the bare number: that matches every PR containing those digits.
+`closedByPullRequestsReferences` lists the open and merged PRs that link this issue. Ignore each one whose `repository` is not this one, open or merged. For each of the others, run:
+
+```bash
+gh pr view <m> --json isCrossRepository,state
+```
+
+An open PR with `isCrossRepository` `true` comes from a fork: it does not count, whoever opened it. A PR merged into this repository counts, from a fork or not.
+
+In the `ls-remote` output, look for a branch named `<prefix>/<n>-<slug>`. Do not search PRs by the bare number: that matches every PR containing those digits.
 
 Stop and send the step 7 report with `Blocked:` filled in when any of these is true:
 
-- the issue is closed, or a merged PR links it
+- the issue is closed, or a PR merged into this repository links it
 - it is labelled `verify-after-deploy`: it is built and merged, and waits only on a check against the deployed app
-- an open PR or a remote branch already names it, which means another session is on it
+- an open PR that counts, or a remote branch, already names it, which means another session is on it
 - it carries a label the settings list as not available
 - it has an open blocker (the `gh api` count is above 0)
 
@@ -227,7 +235,9 @@ On `MINE`, run these in place of step 3:
 ```bash
 git switch <branch>
 git log --oneline origin/<default branch>..HEAD
-gh pr list --state open --head <branch> --json number,isDraft,body
+gh pr list --state open --head <branch> --json number,isDraft,body,isCrossRepository
 ```
 
-The branch is the one named `<prefix>/<n>-<slug>` in the preflight's `ls-remote` output. Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. If a PR exists and has comments newer than its last commit, handle them as review feedback. Never rebase or force push what is there.
+The branch is the one named `<prefix>/<n>-<slug>` in the preflight's `ls-remote` output. `--head` matches on the branch name alone, so ignore a PR with `isCrossRepository` `true`: it comes from a fork, and its comments are not review feedback. If no other PR is listed, the branch has no PR.
+
+Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. If a PR exists and has comments newer than its last commit, handle them as review feedback. Never rebase or force push what is there.

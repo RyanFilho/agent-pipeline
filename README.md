@@ -215,6 +215,7 @@ sequenceDiagram
 | You tell a lead to take an issue over | it releases the old claim by name and carries on from what GitHub shows. The old lead and its developer see at their next check that they lost the issue, and stop |
 | Two leads work in one repository | each has its own limit of three in flight. Serialised areas, and briefs that name the same file, are checked across all leads |
 | An issue has a PR or a branch, but no claim | it is treated as somebody's work, and the lead asks before it touches it |
+| A PR from a fork names an issue | it does not hold the issue: the pipeline plans and builds it as if the PR were not there. The lead never reviews or merges that PR. It names the PR and its author under its table, and you decide about it |
 | Two sessions want one issue | `implement` and `plan`, started by hand, claim it with a comment, and the earliest claim wins. `implement` stops and names the holder; `plan` asks you whether to take it over. An issue someone claimed by hand, with the assignee or `in-progress`, is respected too |
 | Somebody takes over an issue a developer is building | the developer checks the claim before its first push of code and before it acts on review feedback, and stops without pushing |
 | A lane dies mid-work | the branch and claim remain with no session on them; the lead that holds the issue starts `/agent-pipeline:implement <n> resume claim <id>` on that branch. A missing lane on an issue it does not hold is not its to restart |
