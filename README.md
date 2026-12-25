@@ -355,3 +355,7 @@ templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, c
 ```
 
 **To change the workflow for everyone, edit the skills here.** Project-specific detail belongs in each project's `.claude/agent-pipeline.md`.
+
+## Licence
+
+This plugin is under the [MIT licence](LICENSE).
