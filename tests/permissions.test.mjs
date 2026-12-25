@@ -32,6 +32,39 @@ test('merging the template keeps existing settings, drops empty placeholders and
   assert.match(merge(dir).stdout, /nothing to change/);
 });
 
+const OLD_RULES = ['Bash(node *danger-check.mjs*)', 'Bash(node *claim.mjs*)'];
+
+test('merging removes the two old rules for the scripts, and nothing else', (t) => {
+  const dir = tempDir(t);
+  const before = JSON.stringify({ permissions: { allow: ['Bash(ls *)', OLD_RULES[0], 'Bash(node x.js)', OLD_RULES[1], 'Bash(cat *)'], deny: ['Bash(node *claim.mjs*)', 'Bash(rm *)'] } });
+  write(dir, 'settings.json', before);
+  const dry = merge(dir, '--dry-run');
+  assert.equal(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'), before);
+  assert.deepEqual(dry.stdout.split('\n').filter((l) => l.startsWith('- ')), OLD_RULES.map((r) => `- allow: ${r}`));
+  const real = merge(dir);
+  assert.ok(real.stdout.startsWith(dry.stdout), real.stdout);
+  const { allow, deny } = read(dir).permissions;
+  assert.deepEqual(allow.slice(0, 3), ['Bash(ls *)', 'Bash(node x.js)', 'Bash(cat *)']);
+  for (const rule of OLD_RULES) assert.ok(!allow.includes(rule), rule);
+  assert.deepEqual(deny.slice(0, 2), ['Bash(node *claim.mjs*)', 'Bash(rm *)']);
+  assert.equal(merge(dir).stdout, 'nothing to change\n');
+});
+
+test('the two old rules are removed when they are the only ones', (t) => {
+  const dir = tempDir(t);
+  write(dir, 'settings.json', JSON.stringify({ permissions: { allow: OLD_RULES } }));
+  // A template that allows nothing, so that the list ends up empty.
+  write(dir, 'template.json', JSON.stringify({ permissions: { allow: [] } }));
+  const bare = () => run('scripts/merge-settings.mjs', ['--template', path.join(dir, 'template.json'), '--target', path.join(dir, 'settings.json')]);
+  assert.equal(bare().status, 0);
+  assert.deepEqual(read(dir).permissions.allow, []);
+  assert.equal(bare().stdout, 'nothing to change\n');
+
+  write(dir, 'settings.json', JSON.stringify({ permissions: { allow: OLD_RULES } }));
+  merge(dir);
+  for (const rule of OLD_RULES) assert.ok(!read(dir).permissions.allow.includes(rule), rule);
+});
+
 test('lanes can push their branch, and nothing that reaches the default branch', (t) => {
   const dir = tempDir(t);
   merge(dir);
@@ -65,14 +98,10 @@ test('lanes can push their branch, and nothing that reaches the default branch',
   ]) assert.equal(decide(permissions, command), 'deny', command);
 });
 
-test('lanes can run the scripts of the plugin', (t) => {
+// hooks/allow-scripts.mjs approves the plugin's own scripts: see allow-scripts.test.mjs.
+test('no rule approves a node command because it names a script of the plugin', (t) => {
   const dir = tempDir(t);
   merge(dir);
   const { permissions } = read(dir);
-  for (const command of [
-    'node "C:/Users/x/.claude/plugins/agent-pipeline/scripts/danger-check.mjs" --pr 7',
-    'node /home/x/agent-pipeline/scripts/claim.mjs show 7',
-    'node "C:/Users/x/.claude/plugins/agent-pipeline/scripts/claim.mjs" take 7 --build --serial "area: skills"',
-    'node /home/x/agent-pipeline/scripts/claim.mjs release 7 --by local_1',
-  ]) assert.equal(decide(permissions, command), 'allow', command);
+  for (const command of ['node -e "x" claim.mjs', 'node -e "x" danger-check.mjs']) assert.equal(decide(permissions, command), 'ask', command);
 });

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Merges the pipeline's settings template into a project's .claude/settings.json. Existing keys
-// win (one level deep for objects) and permission lists are unioned. Nothing is removed except a
-// RETIRED key that still has the value an older template gave it. A placeholder set to an empty
-// value drops every permission entry that uses it.
+// win (one level deep for objects) and permission lists are unioned. Nothing is removed except what
+// an older template added and is RETIRED: a key that still has the value it was given, and a
+// permission rule. A placeholder set to an empty value drops every permission entry that uses it.
 //
 //   node merge-settings.mjs --template <settings.json> --target <.claude/settings.json>
 //        --set MERGE_METHOD=--merge --set DEFAULT_BRANCH=main
@@ -49,12 +49,17 @@ try {
   process.exit(1);
 }
 
-// Keys older templates added that Claude Code no longer uses, with the value they were given.
-const RETIRED = { advisorModel: 'opus' };
+// What older templates added and a project should no longer have: keys, with the value they were
+// given, and permission rules. The two rules also matched `node -e "<any code>" claim.mjs`;
+// hooks/allow-scripts.mjs approves the scripts instead.
+const RETIRED = {
+  keys: { advisorModel: 'opus' },
+  allow: ['Bash(node *danger-check.mjs*)', 'Bash(node *claim.mjs*)'],
+};
 
 const added = [];
 const removed = [];
-for (const [key, value] of Object.entries(RETIRED)) {
+for (const [key, value] of Object.entries(RETIRED.keys)) {
   if (target[key] !== value) continue;
   delete target[key];
   removed.push(`${key}: ${JSON.stringify(value)}`);
@@ -76,13 +81,14 @@ for (const [key, value] of Object.entries(template)) {
 target.permissions ??= {};
 for (const list of ['allow', 'deny']) {
   const have = new Set(target.permissions[list] ?? []);
+  for (const entry of RETIRED[list] ?? []) if (have.delete(entry)) removed.push(`${list}: ${entry}`);
   for (const raw of template.permissions?.[list] ?? []) {
     const entry = fill(raw);
     if (entry === null || have.has(entry)) continue;
     have.add(entry);
     added.push(`${list}: ${entry}`);
   }
-  if (have.size) target.permissions[list] = [...have];
+  if (have.size || target.permissions[list]) target.permissions[list] = [...have];
 }
 
 const changes = [...removed.map((r) => `- ${r}`), ...added.map((a) => `+ ${a}`)];

@@ -31,8 +31,6 @@
       "Bash(gh api repos/*/issues/*/dependencies/blocked_by -X POST -F issue_id=*)",
       "Bash(gh api repos/*/issues/*/sub_issues *)",
       "Bash(gh api user --jq .login)",
-      "Bash(node *danger-check.mjs*)",
-      "Bash(node *claim.mjs*)",
       "Bash(<BUILD_COMMAND_PREFIX> *)",
       "Bash(<TEST_COMMAND_PREFIX> *)",
       "Bash(git fetch *)",
