@@ -177,7 +177,7 @@ sequenceDiagram
     You-->>L: approved
     L->>GH: plan-approved, ready-for-agent, in-progress
     L->>Dev: /agent-pipeline:implement n
-    Dev->>GH: push empty branch (lock)
+    Dev->>GH: push empty branch
     Dev->>Dev: build + tests
     Dev->>GH: draft PR with evidence
     Dev-->>L: five-line report
@@ -206,6 +206,8 @@ sequenceDiagram
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
 | The developer finds the brief is not ready | it goes back through plan and approval once; a second time is a stop |
+| Two sessions want one issue | `implement` and `plan`, started by hand, claim it with a comment, and the earliest claim wins. `implement` stops and names the holder; `plan` asks you whether to take it over. An issue someone claimed by hand, with the assignee or `in-progress`, is respected too |
+| Somebody takes over an issue a developer is building | the developer checks the claim before its first push of code and before it acts on review feedback, and stops without pushing |
 | A lane dies mid-work | the branch and claim remain with no session on them; the lead starts `/agent-pipeline:implement <n> resume` on that branch |
 | The lead's session is cleared or lost | nothing is lost: the stage of every issue is read from GitHub |
 | The diff reaches a danger zone the plan did not name | the PR stays a draft and you are asked |
@@ -232,7 +234,7 @@ sequenceDiagram
 
 ## Guardrails
 
-- 🔒 **Claim lock.** An issue gets `in-progress`, and its branch is pushed before any code is written, so a second session's preflight sees it.
+- 🔒 **Claim lock.** One session holds an issue at a time. `implement` and `plan`, started by hand, claim it with a `Claim:` comment, and a script gives it to the earliest one. `in-progress` and the assignee are the visible sign, and are how a person claims one by hand. Only a person decides to take an issue over from someone else: `/agent-pipeline:implement <n> resume`, typed by hand, does it.
 - 🌳 **One worktree per developer.** Never the shared checkout. The skill checks, and moves itself into a worktree if it has to.
 - 🚦 **Permissions.** Routine commands are allowed. Pushing to the default branch, force pushing and `--admin` merges are denied. These rules match the text of a command, so they are not a security boundary: protect the default branch on GitHub too, which `adopt` offers to do.
 - ✅ **Merges.** Yours by default. With *Merge* `auto`, only after every reviewer approved, on green CI, with the method the repository already uses.
@@ -253,7 +255,7 @@ sequenceDiagram
 
 | Problem | Fix |
 |---|---|
-| Two sessions built the same issue | claim label, plus a branch pushed before any code |
+| Two sessions built the same issue | a claim comment on the issue, and a script that gives it to the earliest one. A label or an empty branch cannot refuse the second session |
 | The lead read every diff | evidence in the PR body, and reviewers in their own context |
 | The instruction file grew huge | split it into rules scoped by path |
 | A developer started in the shared checkout | an explicit worktree, plus a self-check in the skill |
