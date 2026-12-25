@@ -243,14 +243,20 @@ Only the entries whose `author.login` is exactly that login are feedback. Ignore
 
 ## Resume
 
-`<n> resume` means a branch for this issue exists and no session is on it. Do step 0, then the preflight without its stop for an open PR or a remote branch. Still stop if the issue is closed, labelled `verify-after-deploy`, or carries a label the settings list as not available.
+`<n> resume` means a branch for this issue exists and no session is on it. The lead's message `Resume #<n> claim <id>` means the same as `<n> resume claim <id>`: what you reported as blocking is done, and you go on in the worktree you have. Do step 0, then the preflight without its stop for an open PR or a remote branch. Still stop if the issue is closed, labelled `verify-after-deploy`, or carries a label the settings list as not available.
 
 Then the claim, before you switch to the branch:
 
 - **With `claim <id>`**, run `show` as in [the claim](#the-claim).
 - **Without it**, a person typed `resume`, and so says that no session is on the issue. Run `take` as in [the claim](#the-claim), with `--takeover` from the start. If it still says `HELD`, stop and report `Blocked: claimed by <holder>`.
 
-On `MINE`, run these in place of step 3:
+On `MINE`, look at what your worktree holds:
+
+```bash
+git status -sb
+```
+
+If it is on the issue's branch with uncommitted work of yours, commit that first, staged by path. Then run these in place of step 3:
 
 ```bash
 git switch <branch>
@@ -259,6 +265,18 @@ gh pr list --state open --head <branch> --json number,isDraft,body,isCrossReposi
 ```
 
 The branch is the one named `<prefix>/<n>-<slug>` in the preflight's `ls-remote` output. `--head` matches on the branch name alone, so ignore a PR with `isCrossRepository` `true`: it comes from a fork, and its comments are not review feedback. If no other PR is listed, the branch has no PR.
+
+If `git switch` fails with `already used by worktree`, an earlier session's worktree still has the branch checked out. The claim says that no other session is on the issue, so this is safe after `MINE`, and only then. Keep the option after the branch name, where the permission rules expect it:
+
+```bash
+git switch <branch> --ignore-other-worktrees
+```
+
+**Merge the default branch in before you carry on.** The branch may be older than the work it waited for. If a PR exists, read its feedback first, as below: a pushed merge commit would be newer than that feedback. Resolve any conflicts, and never rebase:
+
+```bash
+git merge origin/<default branch>
+```
 
 Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. Never rebase or force push what is there.
 
