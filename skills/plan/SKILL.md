@@ -73,7 +73,9 @@ gh api repos/<owner>/<repo>/issues/<parent>/sub_issues -X POST -F sub_issue_id=<
 
 If the host has no dependencies at all, and so refuses that call too, write `Blocked by #<n>` at the top of the body instead, and tell the user the lead will not see it.
 
-Label each issue that meets every point in step 3 with `ready-for-agent`, unless it waits for its spec to be merged (step 2). Label the rest `needs-info` and say what is missing.
+**A parent with sub-issues never gets `ready-for-agent`, `plan-approved` or `needs-info`**: its sub-issues are what gets built, and with either of the first two `drive` would take it for a brief and not close it when they are done.
+
+Label every other issue: `ready-for-agent` if it meets every point in step 3 and does not wait for its spec to be merged (step 2), and otherwise `needs-info`, saying what is missing.
 
 **Every child of a parent also gets `plan-approved`**, the `needs-info` ones included: the user has just approved the table, and `/agent-pipeline:drive <parent>` asks for that approval again if even one child lacks the label. Add both labels in one command, never `plan-approved` first: `drive` builds an issue on `plan-approved` alone, so a child with neither of the other two would be started. For each child, run the one that applies:
 
@@ -81,8 +83,6 @@ Label each issue that meets every point in step 3 with `ready-for-agent`, unless
 gh issue edit <child> --add-label plan-approved --add-label ready-for-agent
 gh issue edit <child> --add-label plan-approved --add-label needs-info
 ```
-
-**The parent never gets `plan-approved`**: `drive` would take it for a brief, and would not close it when its children are done.
 
 ## 5. Hand over
 
@@ -114,7 +114,15 @@ Then, for each number you hold:
 2. Check it against the list in step 3.
 3. If something is missing and you can fill it from the code, edit the body (`gh issue edit <n> --body-file <file>`). Replace a blocker or parent named in the text with a link, as in [step 4](#4-show-the-plan-then-file-it). Do not post the brief as a comment: the body is what the developer reads.
 4. If only the user can answer, ask them, batched across all the issues.
-5. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
+5. Before you label it, read its sub-issues:
+
+   ```bash
+   gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
+   ```
+
+   **If one is `open`, `<n>` is a parent**: add no label. Remove `ready-for-agent`, `plan-approved` and `needs-info` if present, release the claim, and tell the user which sub-issues are open and that those are what gets built. Then go on to the next number.
+
+   With none, or only `closed` ones, it can be a brief. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
 6. If it is too big, split it. `<n>` stays open as the parent, so never close it:
    - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `plan-approved`, `ready-for-agent` or `needs-info` yet.
    - Remove `ready-for-agent` from `<n>`, and `plan-approved`, `needs-info` and `blocked` if present: the children are what gets built, and `drive` takes an issue with either of the first two for a brief, not a parent.

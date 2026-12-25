@@ -245,7 +245,7 @@ sequenceDiagram
 | You pass several issue numbers | it drives exactly those, each through its own plan and approval, at most three in flight per lead, and shows the plans in one message |
 | Your words describe existing issues (`for every ready ticket without blockers`) | they narrow or order the `ready-for-agent` issues. They never add an issue, lift a limit or file a ticket. The lead says which issues it understood and carries on; if none match, it stops |
 | Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
-| The plan needs several issues | the ticket becomes the parent, and the lead drives its sub-issues under the same limits as the backlog |
+| The plan needs several issues | the ticket becomes the parent, which never carries `ready-for-agent`, and the lead drives its sub-issues under the same limits as the backlog |
 | You plan a new idea with `/agent-pipeline:plan <idea>` by hand, and it becomes several issues | the children carry `plan-approved`, because you approved the table, so driving the parent does not ask again. Those that are not ready, or whose spec is not merged yet, also carry `needs-info` and are not started |
 | You split an issue with `/agent-pipeline:plan <n>` by hand | the original stays open as the parent and loses `ready-for-agent`. Its children carry `plan-approved`, because you approved the table, so driving the parent does not ask again |
 | An issue is blocked by another, or is part of one | GitHub's own blocked-by and sub-issue links hold it, never the issue's text. Only open blockers hold an issue back, and not one that is merged and labelled `verify-after-deploy` |
