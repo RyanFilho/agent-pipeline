@@ -19,22 +19,46 @@ const [mode, log] = process.argv.slice(2);
 const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
 fs.appendFileSync(log, process.pid + ' ' + child.pid + ' ' + process.env.PORT + '\\n');
 console.log('the app says hello');
-const PAGES = { '/': 'fine', '/error': 'error:boom', '/wide': 'wide:2', '/almost': 'wide:1', '/hangs': 'hangs', '/away': 'away' };
+const USER = 'Ann <ann@example.com>', PASSWORD = 'p&ss "wörd" 1/2';
+const PAGES = { '/login': '#user #password #go', '/env': 'error:env ' + (process.env.UI_USER ?? 'none') + ' ' + (process.env.UI_PASSWORD ?? 'none'),
+  '/leak': 'error:' + [PASSWORD, encodeURIComponent(PASSWORD), JSON.stringify(PASSWORD), USER.toLowerCase(), 'x'.repeat(1900) + PASSWORD].join(' '),
+  '/axe': 'axe:image-alt=critical,label=serious,region=moderate', '/mild': 'axe:region=moderate,list=minor',
+  '/': 'fine', '/error': 'error:boom', '/wide': 'wide:2', '/almost': 'wide:1', '/hangs': 'hangs', '/away': 'away' };
 if (mode === 'exits') setTimeout(() => process.exit(3), 100);
 else http.createServer((request, response) => {
   if (request.url === '/dies') process.exit(4);
   if (request.url === '/stuck') return;
+  if (request.method === 'POST') {
+    let body = '';
+    request.on('data', (chunk) => { body += chunk; }).on('end', () => {
+      console.log('sign-in with ' + body);
+      const sent = JSON.parse(body);
+      const ok = sent['#user'] === USER && sent['#password'] === PASSWORD && mode !== 'rejects';
+      if (mode === 'crashes') process.exit(5);
+      response.writeHead(200, ok ? { 'set-cookie': 'session=1' } : {}).end(ok ? '#account' : 'wrong password');
+    });
+    return;
+  }
+  if (request.url === '/private') return response.end(request.headers.cookie === 'session=1' ? 'fine' : 'error:signed out');
+  if (request.url === '/public') return response.end(request.headers.cookie ? 'error:signed in' : 'fine');
+  if (request.url === '/private-leak') return response.end('error:' + PASSWORD);
   const text = mode === 'never' ? undefined : PAGES[request.url];
   response.writeHead(text ? 200 : 500);
   response.end(text ?? 'no');
 }).listen(process.env.PORT);
 `;
 
+const SIGN_IN = {
+  path: '/login', fields: [{ selector: '#user', env: 'UI_USER' }, { selector: '#password', env: 'UI_PASSWORD' }], submit: '#go', done: '#account',
+};
+const ACCOUNT = { UI_USER: 'Ann <ann@example.com>', UI_PASSWORD: 'p&ss "wörd" 1/2' };
+
 // A committed project whose config is also on origin/main, and a tools folder with the stand-in.
 const project = (t, config = {}, mode = 'works') => {
   const outside = tempDir(t);
   write(outside, 'tools/package.json', '{}');
   write(outside, 'tools/node_modules/playwright/index.js', fs.readFileSync(path.join(plugin, 'tests/fake-playwright.cjs'), 'utf8'));
+  write(outside, 'tools/node_modules/@axe-core/playwright/index.js', fs.readFileSync(path.join(plugin, 'tests/fake-playwright.cjs'), 'utf8'));
   for (const name of ['app.log', 'browsers.log']) write(outside, name, '');
   const dir = repo(t);
   const all = { serve: `"${process.execPath}" app.mjs ${mode} "${path.join(outside, 'app.log')}"`, pages: ['/'], ...config };
@@ -100,7 +124,7 @@ describe('ui-check', { concurrency: 6 }, () => {
     const at = project(t, { pages: ['/', '/almost'] });
     const result = await run(at);
     assert.deepEqual([result.status, result.stderr], [0, '']);
-    assert.match(result.stdout, new RegExp(`^UI check: PASS on ${at.sha}\nPASS page errors\nPASS response status\nPASS loading\nPASS sideways scroll\nReport: .*\n$`));
+    assert.match(result.stdout, new RegExp(`^UI check: PASS on ${at.sha}\nPASS page errors\nPASS response status\nPASS loading\nPASS sideways scroll\nPASS accessibility\nReport: .*\n$`));
     const report = reportOf(at, result);
     assert.equal(report.results.length, 12);
     assert.deepEqual(fs.readdirSync(report.folder), ['report.json']);
@@ -117,7 +141,7 @@ describe('ui-check', { concurrency: 6 }, () => {
     assert.deepEqual([result.status, result.stderr], [2, '']);
     assert.match(result.stdout, new RegExp([`^UI check: FAIL on ${at.sha}`, 'FAIL page errors: /error, webkit, phone \\(\\+1 more\\)',
       'FAIL response status: /missing, webkit, phone \\(\\+1 more\\)', 'FAIL loading: /hangs, webkit, phone \\(\\+1 more\\)',
-      'FAIL sideways scroll: /wide, webkit, phone \\(\\+1 more\\)', 'Report: .*\n$'].join('\n')));
+      'FAIL sideways scroll: /wide, webkit, phone \\(\\+1 more\\)', 'PASS accessibility', 'Report: .*\n$'].join('\n')));
     const { folder, results } = reportOf(at, result);
     assert.match(results[1].problems[0].detail, /boom/);
     for (const { page, screenshot } of results) {
@@ -130,6 +154,111 @@ describe('ui-check', { concurrency: 6 }, () => {
   test('one failure has no "more", and a name cannot add a line', async (t) => {
     const at = project(t, { pages: ['/wide'], browsers: ['firefox'], sizes: { 'a\nUI check: PASS': [300, 300] } });
     assert.match((await run(at)).stdout, /\nFAIL sideways scroll: \/wide, firefox, a\?UI check: PASS\n/);
+  });
+
+  test('a violation fails from the impact in the config, and an ignored rule never does', async (t) => {
+    const at = project(t, { pages: ['/', '/axe', '/mild'], browsers: ['firefox'] });
+    const result = await run(at);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /\nFAIL accessibility: image-alt, \/axe, firefox, phone \(\+3 more\), 6 below serious\n/);
+    const axe = reportOf(at, result).results[1];
+    assert.deepEqual(axe.problems.map(({ rule }) => rule), ['image-alt', 'label']);
+    assert.deepEqual([axe.problems[0].impact, axe.problems[0].first, axe.notes[0].rule], ['critical', ['main img'], 'region']);
+
+    const set = (accessibility) => write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, accessibility }));
+    set({ failOn: 'critical', ignore: ['image-alt'] });
+    const ignored = await run(at);
+    assert.equal(ignored.status, 0, ignored.stderr);
+    assert.match(ignored.stdout, /\nPASS accessibility, 8 below critical\n/);
+    assert.deepEqual(reportOf(at, ignored).results[1].notes.map(({ rule, why }) => [rule, why]),
+      [['image-alt', 'ignored'], ['label', 'below critical'], ['region', 'below critical']]);
+    set({ failOn: 'minor' });
+    assert.match((await run(at)).stdout, /\nFAIL accessibility: image-alt, \/axe, firefox, phone \(\+9 more\)\n/);
+  });
+
+  test('it signs in once per browser, for the signed-in pages only', async (t) => {
+    const at = project(t, { signIn: SIGN_IN, pages: ['/public', { path: '/private', signedIn: true }, { path: '/public', signedIn: false }], browsers: ['chromium', 'webkit'] });
+    const result = await run(at, [], ACCOUNT);
+    assert.deepEqual([result.status, result.stderr], [0, ''], result.stdout);
+    assert.equal(reportOf(at, result).results.length, 8);
+    assert.deepEqual(at.browsers().filter((line) => line.startsWith('sign-in ')), ['sign-in chromium', 'sign-in webkit']);
+    await leavesNothing(at, 1);
+  });
+
+  test('no value of the sign-in is written or passed on', async (t) => {
+    const show = (file) => `node -e "const fs = require('fs'); fs.writeFileSync('${file}', 'env ' + process.env.UI_USER + process.env.UI_PASSWORD)"`;
+    const at = project(t, {
+      signIn: SIGN_IN, browsers: ['chromium'], build: show('build.txt'),
+      tests: `${show('own.txt')} && node -e "console.log(${"'p&ss ' + String.fromCharCode(34) + 'w\\u00f6rd' + String.fromCharCode(34) + ' 1/2'"})"`,
+      pages: ['/env', '/leak', { path: '/private-leak', signedIn: true }],
+    });
+    // Debug output of Playwright would show what is filled in.
+    const result = await run(at, [], { ...ACCOUNT, DEBUG: 'pw:api' });
+    assert.equal(result.status, 2, result.stderr);
+    for (const file of ['build.txt', 'own.txt']) assert.equal(fs.readFileSync(path.join(at.dir, file), 'utf8'), 'env undefinedundefined');
+    const { folder, results } = reportOf(at, result);
+    assert.match(results[0].problems[0].detail, /env none none/);
+    assert.match(results[1].problems[0].detail, /\[hidden\] \[hidden\] "\[hidden\]" \[hidden\] x+/);
+    assert.equal(fs.readFileSync(path.join(folder, 'tests.log'), 'utf8').trim(), '[hidden]');
+    const written = result.stdout + result.stderr + ['report.json', 'tests.log'].map((name) => fs.readFileSync(path.join(folder, name), 'utf8')).join('');
+    for (const part of ['p&ss', 'p%26ss', 'ann@']) assert.ok(!written.toLowerCase().includes(part), part);
+    // Only a signed-in page can show the account.
+    const photos = at.browsers().filter((line) => line.startsWith('photo '));
+    assert.deepEqual(photos.map((line) => line.includes('input, textarea') && line.includes(ACCOUNT.UI_USER)), [false, false, true, false, false, true]);
+  });
+
+  test('a sign-in that does not work is an error, and shows no value', async (t) => {
+    const config = { signIn: SIGN_IN, pages: ['/', { path: '/private', signedIn: true }] };
+    const cases = [
+      ['rejects', config, /could not sign in at \/login in chromium: "done" \(#account\) did not appear: [^]*\[hidden\]/],
+      ['crashes', config, /"serve" ended with exit code 5 during the check[^]*sign-in with [^]*\[hidden\]/],
+      ['works', { ...config, signIn: { ...SIGN_IN, done: '#go' } }, /"done" \(#go\) is on the page before the sign-in/],
+      ['works', { ...config, signIn: { ...SIGN_IN, path: '/' } }, /could not sign in at \/ in chromium/],
+    ];
+    await Promise.all(cases.map(async ([mode, own, message]) => {
+      const at = project(t, own, mode);
+      const result = await run(at, [], ACCOUNT);
+      refuses(result, message);
+      assert.ok(!/ss |ann@/i.test(result.stderr), result.stderr);
+      assert.ok(!at.browsers().some((line) => line.startsWith('photo ')));
+      await leavesNothing(at, 1);
+    }));
+  });
+
+  test('a variable that is not set is named, and nothing starts', async (t) => {
+    const at = project(t, { signIn: SIGN_IN, pages: [{ path: '/private', signedIn: true }] });
+    for (const UI_PASSWORD of [undefined, '']) {
+      const result = await run(at, [], { UI_USER: ACCOUNT.UI_USER, UI_PASSWORD });
+      refuses(result, /the environment variable UI_PASSWORD, which "signIn" names, is not set/);
+      assert.ok(!result.stderr.includes(ACCOUNT.UI_USER));
+    }
+    await leavesNothing(at, 0);
+  });
+
+  test('the own tests run once, against the app, and fail the check', async (t) => {
+    const own = `import fs from 'node:fs';
+      const page = await fetch(process.env.BASE_URL + '/');
+      fs.appendFileSync(process.argv[3], 'ran\\n');
+      console.log(await page.text(), process.env.PLAYWRIGHT_BROWSERS_PATH ?? 'no path');
+      if (process.argv[2] === 'dies') await fetch(process.env.BASE_URL + '/dies').catch(() => {});
+      if (process.argv[2] !== 'pass') process.exit(3);`;
+    const cases = { pass: [0, 'PASS own tests'], fail: [2, 'FAIL own tests: ended with exit code 3, see .ui-check/'] };
+    await Promise.all(['pass', 'fail', 'dies'].map(async (how) => {
+      const at = project(t);
+      const ran = path.join(at.outside, 'ran.txt');
+      write(at.dir, 'own.mjs', own);
+      write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, tests: `"${process.execPath}" own.mjs ${how} "${ran}"` }));
+      refuses(await run(at), /: tests not the same as on origin\/main[^]*tests: /);
+      const result = await run(at, ['--new-commands'], { PLAYWRIGHT_BROWSERS_PATH: 'somewhere' });
+      assert.equal(fs.readFileSync(ran, 'utf8'), 'ran\n');
+      await leavesNothing(at, 1);
+      if (how === 'dies') { refuses(result, /"serve" ended with exit code 4 during "tests"/); return; }
+      assert.equal(result.status, cases[how][0], result.stderr);
+      assert.ok(result.stdout.includes(`\nPASS accessibility\n${cases[how][1]}`), result.stdout);
+      const { folder, tests } = reportOf(at, result);
+      assert.equal(tests.ok, how === 'pass');
+      assert.equal(fs.readFileSync(path.join(folder, 'tests.log'), 'utf8'), 'fine no path\n');
+    }));
   });
 
   test('uncommitted changes, tracked or untracked, are in the first line', async (t) => {
@@ -257,8 +386,19 @@ describe('ui-check', { concurrency: 6 }, () => {
     const cases = [
       ['{', /cannot read \.claude\/ui-check\.json/], ['[]', /one object/],
       [{ page: ['/'] }, /unknown field "page"/], [{ serve: undefined }, /"serve" is missing/], [{ pages: undefined }, /"pages" is missing/],
+      [{ pages: [{ path: '/x', signedIn: true }] }, /the page "\/x" is "signedIn", and "signIn" is missing/],
+      [{ signIn: { ...SIGN_IN, password: 'hunter2' } }, /"signIn\.password" is refused: this file is checked in, so it never holds a credential/],
+      [{ signIn: { ...SIGN_IN, fields: [{ ...SIGN_IN.fields[0], value: 'hunter2' }] } }, /"signIn\.fields\[0\]\.value" is refused/],
+      [{ signIn: { ...SIGN_IN, user: 'x' } }, /unknown field "signIn\.user"/], [{ accessibility: { fail: 'x' } }, /unknown field "accessibility\.fail"/],
+      [{ signIn: { ...SIGN_IN, fields: [{ selector: '#user' }] } }, /"signIn\.fields\[0\]\.env" is missing/],
+      [{ signIn: { ...SIGN_IN, fields: [{ selector: '#user', env: 'hunter 2' }] } }, /"signIn\.fields\[0\]\.env" must be the name/],
+      ...Object.keys(SIGN_IN).map((name) => [{ signIn: { ...SIGN_IN, [name]: undefined } }, new RegExp(`"signIn\\.${name}" is missing`)]),
+      [{ signIn: { ...SIGN_IN, path: 'login' } }, /"signIn\.path" must be /], [{ signIn: { ...SIGN_IN, fields: [] } }, /"signIn\.fields" must be /],
+      [{ accessibility: { failOn: 'bad' } }, /"accessibility\.failOn" must be one of minor, moderate, serious, critical/],
+      [{ accessibility: { ignore: 'label' } }, /"accessibility\.ignore" must be /],
+      [{ pages: [{ path: 'x' }] }, /"pages\[0\]\.path" must be /], [{ pages: [{ path: '/', signedIn: 'yes' }] }, /"pages\[0\]\.signedIn" must be /],
       ...[
-        ['build', 7], ['build', ''], ['serve', ['x']], ['ready', 'x'], ['ready', '//x'], ['readySeconds', '9'], ['readySeconds', 0],
+        ['tests', ''], ['signIn', '/login'], ['accessibility', []], ['build', 7], ['build', ''], ['serve', ['x']], ['ready', 'x'], ['ready', '//x'], ['readySeconds', '9'], ['readySeconds', 0],
         ['timeoutMinutes', -1], ['timeoutMinutes', 1e6], ['pages', '/'], ['pages', []], ['pages', ['x']], ['pages', ['//x.com']],
         ['browsers', ['safari']], ['browsers', []], ['sizes', []], ['sizes', {}], ['sizes', { a: [1] }], ['sizes', { a: [1, '2'] }], ['sizes', { a: [0, 5] }],
         ['url', 'http://localhost:80'], ['url', 'http://example.com:{port}'], ['url', 'http://localhost:80/{port}'], ['url', 'http://localhost:{port}@example.com'],
@@ -270,7 +410,9 @@ describe('ui-check', { concurrency: 6 }, () => {
       await Promise.all(cases.slice(i, i + 8).map(async ([config, message], j) => {
         const dir = path.join(at.outside, `case-${i + j}`);
         write(dir, '.claude/ui-check.json', typeof config === 'string' ? config : JSON.stringify({ ...at.config, ...config }));
-        refuses(await run({ ...at, dir }, ['--new-commands']), message);
+        const result = await run({ ...at, dir }, ['--new-commands']);
+        refuses(result, message);
+        assert.ok(!/hunter/.test(result.stderr), result.stderr);
       }));
     }
     fs.rmSync(file);

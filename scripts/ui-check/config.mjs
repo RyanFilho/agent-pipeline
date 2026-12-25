@@ -4,16 +4,19 @@ import fs from 'node:fs';
 
 export const CONFIG = '.claude/ui-check.json';
 const SETTINGS = '.claude/agent-pipeline.md';
-const COMMANDS = ['build', 'serve'];
+const COMMANDS = ['build', 'serve', 'tests'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
+/** How bad axe says a violation is, the mildest first. */
+export const IMPACTS = ['minor', 'moderate', 'serious', 'critical'];
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isPath = (value) => isText(value) && /^\/(?![/\\])/.test(value);
 const isList = (value, of) => Array.isArray(value) && value.length > 0 && value.every(of);
 // A day at most: a longer timer would overflow, and then fire at once.
 const isUpTo = (max) => (value) => typeof value === 'number' && value > 0 && value <= max;
 const isPixels = (value) => Number.isInteger(value) && value > 0 && value <= 10000;
-const isSizes = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const isSizes = (value) => isObject(value)
   && Object.keys(value).length > 0
   && Object.entries(value).every(([name, size]) => name.trim() && Array.isArray(size) && size.length === 2 && size.every(isPixels));
 
@@ -25,7 +28,29 @@ const isUrl = (value) => {
     && url.port === '12345' && !url.username && !url.password && !url.search && !url.hash;
 };
 
-// Each field: whether a value will do, what it must be, and its default. No default: `required`, or left out.
+// Each field: whether a value will do, what it must be, and its default. No default: `required`, or
+// left out. `read` reads what is inside the value.
+const PAGE = {
+  path: { ok: isPath, must: 'a path that starts with one /', required: true },
+  signedIn: { ok: (value) => typeof value === 'boolean', must: 'true or false', fallback: false },
+};
+const ACCESSIBILITY = {
+  failOn: { ok: (value) => IMPACTS.includes(value), must: `one of ${IMPACTS.join(', ')}`, fallback: 'serious' },
+  ignore: { ok: (value) => Array.isArray(value) && value.every((id) => isText(id) && /^[\w-]+$/.test(id)), must: 'a list of axe rule ids', fallback: [] },
+};
+const SIGN_IN_FIELD = {
+  selector: { ok: isText, must: 'a selector', required: true },
+  env: { ok: (value) => isText(value) && /^[A-Za-z_]\w*$/.test(value), must: 'the name of an environment variable', required: true },
+};
+const SIGN_IN = {
+  path: { ok: isPath, must: 'a path that starts with one /', required: true },
+  fields: {
+    ok: (value) => isList(value, isObject), must: 'a list of {"selector", "env"}', required: true,
+    read: (value, name) => value.map((field, i) => readFields(field, SIGN_IN_FIELD, `${name}[${i}].`)),
+  },
+  submit: { ok: isText, must: 'a selector', required: true },
+  done: { ok: isText, must: 'a selector', required: true },
+};
 const FIELDS = {
   build: { ok: isText, must: 'a command' },
   serve: { ok: isText, must: 'a command', required: true },
@@ -33,16 +58,43 @@ const FIELDS = {
   ready: { ok: isPath, must: 'a path that starts with one /', fallback: '/' },
   readySeconds: { ok: isUpTo(86400), must: 'a number of seconds above 0, at most 86400', fallback: 120 },
   timeoutMinutes: { ok: isUpTo(1440), must: 'a number of minutes above 0, at most 1440', fallback: 15 },
-  pages: { ok: (value) => isList(value, isPath), must: 'a list of paths that each start with one /', required: true },
+  pages: {
+    ok: (value) => isList(value, (page) => isPath(page) || isObject(page)),
+    must: 'a list of paths that each start with one /, or {"path", "signedIn"}', required: true,
+    read: (value, name) => value.map((page, i) => readFields(isObject(page) ? page : { path: page }, PAGE, `${name}[${i}].`)),
+  },
   browsers: { ok: (value) => isList(value, (name) => BROWSERS.includes(name)), must: `a list of any of ${BROWSERS.join(', ')}`, fallback: BROWSERS },
   sizes: { ok: isSizes, must: 'names with [width, height] in pixels, such as {"phone": [390, 844]}', fallback: { phone: [390, 844], desktop: [1440, 900] } },
+  accessibility: { ok: isObject, must: 'an object', fallback: {}, read: (value, name) => readFields(value, ACCESSIBILITY, `${name}.`) },
+  signIn: { ok: isObject, must: 'an object', read: (value, name) => readFields(value, SIGN_IN, `${name}.`) },
+  tests: { ok: isText, must: 'a command' },
+};
+
+// `prefix` says where the fields are: `signIn.` for those inside "signIn".
+const readFields = (given, fields, prefix = '') => {
+  for (const name of Object.keys(given)) {
+    if (Object.hasOwn(fields, name)) continue;
+    if (/^(value|password)$/i.test(name)) {
+      throw new Error(`${CONFIG}: ${JSON.stringify(prefix + name)} is refused: this file is checked in, so it never holds a credential. Name the environment variable that does in "env"`);
+    }
+    throw new Error(`${CONFIG}: unknown field ${JSON.stringify(prefix + name)}`);
+  }
+  const read = {};
+  for (const [name, { ok, must, required, fallback, read: inside }] of Object.entries(fields)) {
+    const full = prefix + name;
+    if (Object.hasOwn(given, name) && !ok(given[name])) throw new Error(`${CONFIG}: "${full}" must be ${must}`);
+    if (!Object.hasOwn(given, name) && required) throw new Error(`${CONFIG}: "${full}" is missing: it must be ${must}`);
+    const value = Object.hasOwn(given, name) ? given[name] : fallback;
+    read[name] = inside && value !== undefined ? inside(value, full) : value;
+  }
+  return read;
 };
 
 export const withPort = (text, port) => text.replaceAll('{port}', String(port));
 
 const parse = (text) => {
   const value = JSON.parse(text.replace(/^\uFEFF/, ''));
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('it must hold one object');
+  if (!isObject(value)) throw new Error('it must hold one object');
   return value;
 };
 
@@ -56,20 +108,11 @@ export const readConfig = () => {
   let given;
   try { given = parse(text); } catch (error) { throw new Error(`cannot read ${CONFIG}: ${error.message}`); }
 
-  for (const name of Object.keys(given)) {
-    if (!Object.hasOwn(FIELDS, name)) throw new Error(`${CONFIG}: unknown field ${JSON.stringify(name)}`);
-  }
-  const config = {};
-  for (const [name, { ok, must, required, fallback }] of Object.entries(FIELDS)) {
-    if (Object.hasOwn(given, name)) {
-      if (!ok(given[name])) throw new Error(`${CONFIG}: "${name}" must be ${must}`);
-      config[name] = given[name];
-    } else {
-      if (required) throw new Error(`${CONFIG}: "${name}" is missing: it must be ${must}`);
-      config[name] = fallback;
-    }
-  }
-  for (const name of ['pages', 'browsers']) config[name] = [...new Set(config[name])];
+  const config = readFields(given, FIELDS);
+  config.browsers = [...new Set(config.browsers)];
+  config.pages = [...new Map(config.pages.map((page) => [`${page.signedIn} ${page.path}`, page])).values()];
+  const inside = config.pages.find(({ signedIn }) => signedIn);
+  if (inside && !config.signIn) throw new Error(`${CONFIG}: the page ${JSON.stringify(inside.path)} is "signedIn", and "signIn" is missing`);
   return config;
 };
 

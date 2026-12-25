@@ -36,7 +36,7 @@ const install = async (run, home, target) => {
   run.signal.throwIfAborted();
   const dir = fs.mkdtempSync(path.join(home, `installing-${process.pid}-`));
   run.onEnd(() => remove(dir));
-  console.error(`ui-check: installing the browsers in ${target}. This happens once per version, and takes several hundred MB.`);
+  console.error(`ui-check: installing the browsers in ${run.secrets.mask(target)}. This happens once per version, and takes several hundred MB.`);
   for (const file of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(PINNED, file), path.join(dir, file));
 
   const env = { ...process.env, PLAYWRIGHT_BROWSERS_PATH: path.join(dir, 'browsers') };
@@ -56,8 +56,8 @@ const install = async (run, home, target) => {
   }
 };
 
-/** The Playwright module, installed first if this machine does not have the pinned version. */
-export const loadPlaywright = async (run) => {
+/** Playwright, and axe's `AxeBuilder` for it, installed first if this machine does not have the pinned version. */
+export const loadTools = async (run) => {
   // Tests point this at a folder with a stand-in.
   let dir = process.env.AGENT_PIPELINE_UI_CHECK_TOOLS;
   if (!dir) {
@@ -68,5 +68,8 @@ export const loadPlaywright = async (run) => {
   dir = path.resolve(dir);
   // Playwright reads this when it loads. Without it, it would use the folder that every project shares.
   process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(dir, 'browsers');
-  return createRequire(path.join(dir, 'package.json'))('playwright');
+  // With these, Playwright writes what it types into a page to stderr, or waits for a person.
+  for (const name of ['DEBUG', 'DEBUG_FILE', 'PWDEBUG']) delete process.env[name];
+  const load = createRequire(path.join(dir, 'package.json'));
+  return { playwright: load('playwright'), AxeBuilder: load('@axe-core/playwright').AxeBuilder };
 };
