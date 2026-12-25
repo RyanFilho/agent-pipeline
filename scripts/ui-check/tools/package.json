@@ -4,6 +4,7 @@
   "private": true,
   "dependencies": {
     "@axe-core/playwright": "4.13.0",
+    "lighthouse": "13.9.1",
     "playwright": "1.66.1"
   }
 }

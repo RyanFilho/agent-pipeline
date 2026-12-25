@@ -51,6 +51,16 @@ const SIGN_IN = {
   submit: { ok: isText, must: 'a selector', required: true },
   done: { ok: isText, must: 'a selector', required: true },
 };
+const PAGES = {
+  ok: (value) => isList(value, (page) => isPath(page) || isObject(page)),
+  must: 'a list of paths that each start with one /, or {"path", "signedIn"}',
+  read: (value, name) => value.map((page, i) => readFields(isObject(page) ? page : { path: page }, PAGE, `${name}[${i}].`)),
+};
+const SPEED = {
+  pages: PAGES,
+  runs: { ok: (value) => Number.isInteger(value) && value > 0 && value <= 100, must: 'a whole number from 1 to 100', fallback: 5 },
+  warnAt: { ok: (value) => typeof value === 'number' && value > 0 && value <= 100, must: 'a number of points above 0, at most 100', fallback: 10 },
+};
 const FIELDS = {
   install: { ok: isText, must: 'a command' },
   build: { ok: isText, must: 'a command' },
@@ -59,16 +69,13 @@ const FIELDS = {
   ready: { ok: isPath, must: 'a path that starts with one /', fallback: '/' },
   readySeconds: { ok: isUpTo(86400), must: 'a number of seconds above 0, at most 86400', fallback: 120 },
   timeoutMinutes: { ok: isUpTo(1440), must: 'a number of minutes above 0, at most 1440', fallback: 15 },
-  pages: {
-    ok: (value) => isList(value, (page) => isPath(page) || isObject(page)),
-    must: 'a list of paths that each start with one /, or {"path", "signedIn"}', required: true,
-    read: (value, name) => value.map((page, i) => readFields(isObject(page) ? page : { path: page }, PAGE, `${name}[${i}].`)),
-  },
+  pages: { ...PAGES, required: true },
   browsers: { ok: (value) => isList(value, (name) => BROWSERS.includes(name)), must: `a list of any of ${BROWSERS.join(', ')}`, fallback: BROWSERS },
   sizes: { ok: isSizes, must: 'names with [width, height] in pixels, such as {"phone": [390, 844]}', fallback: { phone: [390, 844], desktop: [1440, 900] } },
   accessibility: { ok: isObject, must: 'an object', fallback: {}, read: (value, name) => readFields(value, ACCESSIBILITY, `${name}.`) },
   signIn: { ok: isObject, must: 'an object', read: (value, name) => readFields(value, SIGN_IN, `${name}.`) },
   tests: { ok: isText, must: 'a command' },
+  speed: { ok: isObject, must: 'an object', read: (value, name) => readFields(value, SPEED, `${name}.`) },
 };
 
 // `prefix` says where the fields are: `signIn.` for those inside "signIn".
@@ -109,6 +116,8 @@ export const listedIn = (dir) => {
   return (page) => keys.includes(keyOf(page));
 };
 
+const withoutDoubles = (pages) => [...new Map(pages.map((page) => [keyOf(page), page])).values()];
+
 export const readConfig = () => {
   let text;
   try {
@@ -121,9 +130,19 @@ export const readConfig = () => {
 
   const config = readFields(given, FIELDS);
   config.browsers = [...new Set(config.browsers)];
-  config.pages = [...new Map(config.pages.map((page) => [keyOf(page), page])).values()];
+  config.pages = withoutDoubles(config.pages);
   const inside = config.pages.find(({ signedIn }) => signedIn);
   if (inside && !config.signIn) throw new Error(`${CONFIG}: the page ${JSON.stringify(inside.path)} is "signedIn", and "signIn" is missing`);
+  if (config.speed) {
+    config.speed.pages = withoutDoubles(config.speed.pages ?? config.pages.slice(0, 1));
+    // A path that "pages" lists only with a sign-in shows something else without one.
+    const isOnlyInside = (path) => {
+      const same = config.pages.filter((page) => page.path === path);
+      return same.length > 0 && same.every(({ signedIn }) => signedIn);
+    };
+    const hidden = config.speed.pages.find(({ path, signedIn }) => signedIn || isOnlyInside(path));
+    if (hidden) throw new Error(`${CONFIG}: "speed.pages" has ${JSON.stringify(hidden.path)}, which is "signedIn": speed is measured without a sign-in only. Without "speed.pages", it is the first entry of "pages"`);
+  }
   return config;
 };
 

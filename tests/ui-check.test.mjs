@@ -68,6 +68,7 @@ const project = (t, config = {}, mode = 'works') => {
   write(outside, 'tools/package.json', '{}');
   write(outside, 'tools/node_modules/playwright/index.js', fs.readFileSync(path.join(plugin, 'tests/fake-playwright.cjs'), 'utf8'));
   write(outside, 'tools/node_modules/@axe-core/playwright/index.js', fs.readFileSync(path.join(plugin, 'tests/fake-playwright.cjs'), 'utf8'));
+  write(outside, 'tools/node_modules/lighthouse/index.js', fs.readFileSync(path.join(plugin, 'tests/fake-playwright.cjs'), 'utf8'));
   for (const name of ['app.log', 'browsers.log']) write(outside, name, '');
   const dir = repo(t);
   const all = { serve: `"${process.execPath}" app.mjs ${mode} "${path.join(outside, 'app.log')}"`, pages: ['/'], ...config };
@@ -411,6 +412,153 @@ describe('ui-check', { concurrency: 6 }, () => {
     await leavesNoBase(at, 1);
   });
 
+  // A branch with `speed`, and a home of its own, which holds the queue of the measurements.
+  const speedOf = (t, { speed = {}, config, ...more } = {}) => {
+    const at = branchOf(t, { config: { speed, ...config }, ...more });
+    Object.assign(at.env, { HOME: at.outside, USERPROFILE: at.outside });
+    at.queue = path.join(at.outside, '.agent-pipeline/ui-check/speed-queue');
+    // Which app each load was of: the branch's starts first, and the base's second.
+    at.loads = () => at.browsers().filter((line) => line.startsWith('speed ')).map((line) => {
+      const [, port, page] = line.split(' ');
+      return `${['branch', 'base'][at.apps().findIndex((app) => app[2] === Number(port))]} ${page}`;
+    });
+    return at;
+  };
+  const speedLines = ({ stdout }) => stdout.split('\n').filter((line) => /^\w+ speed/.test(line));
+  const notMeasured = (result, why) => {
+    assert.deepEqual([result.status, speedLines(result).length], [0, 1], result.stdout + result.stderr);
+    assert.match(result.stdout, /^UI check: PASS on [0-9a-f]{40}\n/);
+    assert.match(speedLines(result)[0], why);
+  };
+
+  test('speed is measured in turns, after the other checks, and the medians are compared', async (t) => {
+    const at = speedOf(t, {
+      config: { pages: ['/s', '/'], tests: 'echo own' },
+      main: { '/s': 'speed:91/1800/40,10/9000/900,92/1700/30,90/1900/50,100/800/45' },
+      branch: { '/s': 'speed:20/9999/999,90/1900/50,91/1850/45,89/2000/55,95/1000/10' },
+    });
+    const result = await run(at);
+    assert.deepEqual([result.status, result.stderr], [0, '']);
+    assert.match(result.stdout, /\nPASS own tests\nPASS speed \/s: score 91 -> 90, LCP 1\.8s -> 1\.9s, TBT 45ms -> 50ms\nReport: /);
+    assert.deepEqual(at.loads(), Array(5).fill(['base /s', 'branch /s']).flat());
+    const log = at.browsers();
+    assert.ok(log.findIndex((line) => line.startsWith('speed ')) > log.findLastIndex((line) => line.startsWith('open ')));
+    assert.ok(log.some((line) => /^start chromium .*--remote-debugging-port=\d+/.test(line)));
+    assert.match(log.find((line) => line.startsWith('speed ')), / performance$/);
+    const { speed } = reportOf(at, result);
+    assert.equal(speed.commit, git(at.dir, 'rev-parse', 'origin/main').trim());
+    assert.deepEqual([speed.pages[0].base.runs.length, speed.pages[0].branch.score], [5, 90]);
+    assert.deepEqual(fs.readdirSync(at.queue), []);
+    await leavesNoBase(at, 2);
+  });
+
+  test('a fall below warnAt passes, and one at or above it warns', async (t) => {
+    const at = speedOf(t, {
+      speed: { pages: ['/a', '/b', '/c', '/d'], runs: 2, warnAt: 5 },
+      main: { '/a': 'speed:88/1000/0,92/2000/0', '/b': 'speed:90/1000/0', '/c': 'speed:90/1000/0', '/d': 'speed:50/1000/0' },
+      branch: { '/a': 'speed:86/1000/0', '/b': 'speed:85/1000/0', '/c': 'speed:60/9000/700', '/d': 'speed:90/1000/0' },
+    });
+    const result = await run(at);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^UI check: PASS on /);
+    assert.deepEqual(speedLines(result), [
+      'PASS speed /a: score 90 -> 86, LCP 1.5s -> 1.0s, TBT 0ms -> 0ms', 'WARN speed /b: score 90 -> 85, LCP 1.0s -> 1.0s, TBT 0ms -> 0ms',
+      'WARN speed /c: score 90 -> 60, LCP 1.0s -> 9.0s, TBT 0ms -> 700ms', 'PASS speed /d: score 50 -> 90, LCP 1.0s -> 1.0s, TBT 0ms -> 0ms']);
+    assert.equal(at.loads().length, 16);
+  });
+
+  test('after a failed page, speed uses the base that is up, and the result stays a failure', async (t) => {
+    const at = speedOf(t, { speed: { runs: 1 }, config: { pages: ['/', '/wide', '/x'] }, branch: { '/x': 'wide:3' } });
+    const result = await run(at);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /^UI check: FAIL on [^]*\nWARN already on main: \/wide sideways scroll\nPASS speed \/: score 100 -> 100, /);
+    // The branch, the base, and the branch again.
+    await leavesNoBase(at, 3);
+  });
+
+  test('what keeps speed from being measured is a warning', async (t) => {
+    const node = (version) => ({ imports: [`data:text/javascript,Object.defineProperty(process,"versions",{value:{...process.versions,node:"${version}"}})`] });
+    const cases = [
+      [{}, /^WARN speed: not measured: Lighthouse 13 needs Node 22\.19 or later, and this is Node 20\.11\.0$/, 1, node('20.11.0')],
+      [{}, /needs Node 22\.19 or later, and this is Node 22\.18\.0$/, 1, node('22.18.0')],
+      [{ config: { install: undefined } }, /not measured: "install" is not in \.claude\/ui-check\.json$/, 1],
+      [{ config: { install: `node -e "require('fs').rmSync('app.mjs')"` } }, /not measured: "serve" ended with exit code 1 before the app was ready, twice/, 1],
+      [{ speed: { pages: ['/gone'] } }, /not measured: the base does not have \/gone: it answers with 404$/, 2],
+      [{ speed: { pages: ['/n'] }, main: { '/n': 'fine' }, branch: { '/n': 'noscore' } }, /not measured: \/n on the branch: Lighthouse gave no score$/, 2],
+      [{ speed: { pages: ['/dies'] } }, /not measured: "serve" ended with exit code 4 on the base while \/dies was measured/, 2],
+      // Nothing catches this one, and it must not end the run.
+      [{ speed: { pages: ['/n'] }, main: { '/n': 'stray' } }, /not measured: Error: a stray error$/, 2],
+      [{ config: { install: `node -e "setInterval(() => {}, 1000)"`, timeoutMinutes: 0.25 } }, /not measured: the limit of 0\.25 minutes \("timeoutMinutes"\) was reached$/, 1],
+    ];
+    await Promise.all(cases.map(async ([more, why, apps, options]) => {
+      const at = speedOf(t, more);
+      notMeasured(await run(at, [], options), why);
+      await leavesNoBase(at, apps);
+    }));
+  });
+
+  test('a page that cannot be measured does not stop the others', async (t) => {
+    const at = speedOf(t, { speed: { pages: ['/gone', '/'], runs: 1 } });
+    assert.deepEqual(speedLines(await run(at)), ['PASS speed /: score 100 -> 100, LCP 0.8s -> 0.8s, TBT 0ms -> 0ms',
+      'WARN speed: not measured: the base does not have /gone: it answers with 404']);
+  });
+
+  test('a comparison that ran out of time leaves none for speed', async (t) => {
+    const at = speedOf(t, { config: { pages: ['/wide'], install: `node -e "setInterval(() => {}, 1000)"`, timeoutMinutes: 0.25 } });
+    const result = await run(at);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /\nbase not compared: the limit of 0\.25 [^\n]*\nWARN speed: not measured: the limit of 0\.25 /);
+    await leavesNoBase(at, 1);
+  });
+
+  test('two runs measure one after the other', async (t) => {
+    const both = [speedOf(t, { speed: { runs: 3 } }), speedOf(t, { speed: { runs: 3 } })];
+    const [{ outside, env: { FAKE_LOG } }] = both;
+    const results = await Promise.all(both.map((at) => run(at, [], { HOME: outside, USERPROFILE: outside, FAKE_LOG, FAKE_SPEED_MS: '700' })));
+    for (const { status, stdout, stderr } of results) {
+      assert.equal(status, 0, stderr);
+      assert.match(stdout, /\nPASS speed \/: /);
+    }
+    const pids = both[0].browsers().filter((line) => line.startsWith('speed ')).map((line) => line.split(' ')[3]);
+    assert.equal(pids.length, 12);
+    assert.deepEqual([new Set(pids.slice(0, 6)).size, new Set(pids.slice(6)).size, new Set(pids).size], [1, 1, 2], pids.join(' '));
+    assert.equal(results.filter(({ stderr }) => stderr === 'ui-check: another run measures speed on this machine: waiting for it to end.\n').length, 1);
+    assert.deepEqual(fs.readdirSync(both[0].queue), []);
+  });
+
+  test('a stale lock does not block, and waiting for a live one counts against the limit', async (t) => {
+    const at = speedOf(t, { speed: { runs: 1 } });
+    // Two of a process that is gone, and one whose number belongs to another program by now.
+    write(at.queue, '1-999999999-ab', '');
+    write(at.queue, 'choosing-999999999-cd', '');
+    write(at.queue, `1-${process.pid}-ef`, '');
+    const old = new Date(Date.now() - 3600000);
+    fs.utimesSync(path.join(at.queue, `1-${process.pid}-ef`), old, old);
+    const result = await run(at);
+    assert.deepEqual([result.status, result.stderr], [0, '']);
+    assert.match(speedLines(result)[0], /^PASS speed \/: /);
+    assert.deepEqual(fs.readdirSync(at.queue), []);
+
+    write(at.queue, `1-${process.pid}-ef`, '');
+    at.set({ timeoutMinutes: 0.25 });
+    at.commit({}, 'a short limit');
+    const waited = await run(at);
+    notMeasured(waited, /not measured: the limit of 0\.25 minutes/);
+    assert.match(waited.stderr, /waiting for it to end/);
+    assert.deepEqual(fs.readdirSync(at.queue), [`1-${process.pid}-ef`]);
+    await leavesNoBase(at, 4);
+  });
+
+  test('a signal while speed is measured leaves nothing', async (t) => {
+    const at = speedOf(t);
+    const running = start(at, [], { FAKE_SPEED_MS: '60000' });
+    await until(() => at.loads().length, 'a measurement');
+    running.signal('SIGINT');
+    refuses(await running.done, /stopped by SIGINT/);
+    assert.deepEqual(fs.readdirSync(at.queue), []);
+    await leavesNoBase(at, 2);
+  });
+
   test('uncommitted changes, tracked or untracked, are in the first line', async (t) => {
     const at = project(t, { browsers: ['chromium'] });
     write(at.dir, 'new.txt', 'x');
@@ -548,9 +696,14 @@ describe('ui-check', { concurrency: 6 }, () => {
       [{ signIn: { ...SIGN_IN, path: 'login' } }, /"signIn\.path" must be /], [{ signIn: { ...SIGN_IN, fields: [] } }, /"signIn\.fields" must be /],
       [{ accessibility: { failOn: 'bad' } }, /"accessibility\.failOn" must be one of minor, moderate, serious, critical/],
       [{ accessibility: { ignore: 'label' } }, /"accessibility\.ignore" must be /],
+      ...[['runs', 0], ['runs', 2.5], ['warnAt', 0], ['warnAt', 101], ['pages', []], ['pages', ['x']]].map(([name, value]) => [{ speed: { [name]: value } }, new RegExp(`"speed\\.${name}" must be `)]),
+      [{ speed: { page: '/' } }, /unknown field "speed\.page"/],
+      // Marked in "speed.pages", listed only with a sign-in in "pages", and the default.
+      ...[[['/', '/x'], [{ path: '/x', signedIn: true }]], [['/', { path: '/x', signedIn: true }], ['/x']], [[{ path: '/x', signedIn: true }]]]
+        .map(([pages, own]) => [{ signIn: SIGN_IN, pages, speed: { pages: own } }, /"speed\.pages" has "\/x", which is "signedIn"/]),
       [{ pages: [{ path: 'x' }] }, /"pages\[0\]\.path" must be /], [{ pages: [{ path: '/', signedIn: 'yes' }] }, /"pages\[0\]\.signedIn" must be /],
       ...[
-        ['install', ''], ['tests', ''], ['signIn', '/login'], ['accessibility', []], ['build', 7], ['build', ''], ['serve', ['x']], ['ready', 'x'], ['ready', '//x'], ['readySeconds', '9'], ['readySeconds', 0],
+        ['speed', true], ['install', ''], ['tests', ''], ['signIn', '/login'], ['accessibility', []], ['build', 7], ['build', ''], ['serve', ['x']], ['ready', 'x'], ['ready', '//x'], ['readySeconds', '9'], ['readySeconds', 0],
         ['timeoutMinutes', -1], ['timeoutMinutes', 1e6], ['pages', '/'], ['pages', []], ['pages', ['x']], ['pages', ['//x.com']],
         ['browsers', ['safari']], ['browsers', []], ['sizes', []], ['sizes', {}], ['sizes', { a: [1] }], ['sizes', { a: [1, '2'] }], ['sizes', { a: [0, 5] }],
         ['url', 'http://localhost:80'], ['url', 'http://example.com:{port}'], ['url', 'http://localhost:80/{port}'], ['url', 'http://localhost:{port}@example.com'],

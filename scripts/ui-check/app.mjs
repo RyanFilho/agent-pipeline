@@ -109,7 +109,7 @@ const freePort = () => new Promise((resolve, reject) => {
 // Between finding a free port and the app taking it, another run could find the same one, and then
 // check the wrong app. So each run also holds the UDP port with that number, which the app does not
 // need and which the system frees when the run ends, however it ends.
-const claimPort = async (run) => {
+export const claimPort = async (run) => {
   for (let tries = 0; tries < 50; tries++) {
     const port = await freePort();
     const claim = dgram.createSocket('udp4');
