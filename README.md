@@ -9,7 +9,7 @@ One command, `/agent-pipeline:drive <ticket>`, is the lead. It runs each stage i
 - **Review.** Spec, code and security reviewers read the PR in parallel. Findings go back to the developer.
 - **Pull request.** The lead marks the approved PR ready. You merge it, or the lead does if you set that.
 - **Clean up.** Once a ticket's PR is merged, the lead archives the sessions it started for it.
-- **You** approve plans, answer open questions and decide on danger zones. Nothing else stops it.
+- **You** approve plans, answer open questions and decide on danger zones. Little else stops it: see [When `drive` stops](#when-drive-stops).
 
 ```mermaid
 flowchart TB
@@ -60,7 +60,7 @@ Then start a new session: a running one keeps the old instructions. Or turn on a
 | 3. Or drive the backlog | `/agent-pipeline:drive` with no argument | every `ready-for-agent` issue built and reviewed, and a summary table |
 | 4. Or part of it | `/agent-pipeline:drive only the bugs, P1 first` | the same, for the `ready-for-agent` issues your words describe, in that order |
 
-Run `drive` on the same ticket again at any time: it reads where the ticket stands from GitHub and carries on from there. For part of the backlog, repeat the same words: GitHub does not hold them.
+Run `drive` on the same ticket again at any time: it reads where the ticket stands from GitHub and carries on from there. From a new session, it first asks whether to take the ticket over from the old one. For part of the backlog, repeat the same words: GitHub does not hold them.
 
 Issues filed from the templates are `ready-for-agent` straight away, so backlog mode builds them without a plan step. The developer checks each brief before building, and one that is not ready goes back through the plan lane. To plan in conversation instead of through a lane, run `/agent-pipeline:plan <idea>`, or `/agent-pipeline:plan 12 15 18` to make existing issues ready.
 
@@ -83,7 +83,7 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 
 ## When `drive` stops
 
-It asks you for five things, batched, each with a recommended answer. Everything else in flight keeps going while it waits.
+It asks you for six things, batched, each with a recommended answer. Everything else in flight keeps going while it waits.
 
 | Stop | When | Marked on the issue as |
 |---|---|---|
@@ -92,6 +92,7 @@ It asks you for five things, batched, each with a recommended answer. Everything
 | **Danger zone** | a PR touches a zone you have not approved for that issue | `needs-approval` |
 | **No convergence** | the same reviewer asks for changes twice, a brief is `not ready` twice, CI stays red after two attempts, or the developer contests a finding | `needs-info` |
 | **Unclear request** | your words could mean existing issues or something new to build | nothing: there is no issue yet |
+| **A claim held by another session** | another lead, developer or person holds the ticket (ticket mode only). The lead names the holder, since when, the last activity and any branch or PR, and asks whether to take it over. In backlog mode it skips the issue and lists it under the table; answer `take over #<n>` to take it | nothing: the issue is not its own |
 
 ### Danger zones
 
@@ -163,6 +164,7 @@ sequenceDiagram
     participant R as Reviewers
 
     You->>L: /agent-pipeline:drive 123
+    L->>GH: claim 123 (plan)
     L->>P: /agent-pipeline:plan 123 lane
     opt only a person can answer
         P->>GH: questions, as a comment
@@ -175,8 +177,9 @@ sequenceDiagram
     P-->>L: PLAN READY
     L->>You: plan and its danger zones
     You-->>L: approved
-    L->>GH: plan-approved, ready-for-agent, in-progress
-    L->>Dev: /agent-pipeline:implement n
+    L->>GH: plan-approved, ready-for-agent
+    L->>GH: claim n (build), in-progress
+    L->>Dev: /agent-pipeline:implement n claim id
     Dev->>GH: push empty branch
     Dev->>Dev: build + tests
     Dev->>GH: draft PR with evidence
@@ -185,7 +188,7 @@ sequenceDiagram
     L->>R: review PR (spec, code, security in parallel)
     alt all approved
         R-->>L: APPROVED
-        L->>GH: mark PR ready
+        L->>GH: check the claim, mark PR ready
         L-->>You: ready to merge
     else changes needed
         R->>GH: comment findings
@@ -199,17 +202,21 @@ sequenceDiagram
 | Case | What happens |
 |---|---|
 | The ticket is an idea, or lives in another tracker | the lead files a GitHub issue first, so every lane has an anchor |
-| You pass several issue numbers | it drives exactly those, each through its own plan and approval, at most three in flight, and shows the plans in one message |
+| You pass several issue numbers | it drives exactly those, each through its own plan and approval, at most three in flight per lead, and shows the plans in one message |
 | Your words describe existing issues (`for every ready ticket without blockers`) | they narrow or order the `ready-for-agent` issues. They never add an issue, lift a limit or file a ticket. The lead says which issues it understood and carries on; if none match, it stops |
 | Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
 | The plan needs several issues | the ticket becomes the parent, and the lead drives its sub-issues under the same limits as the backlog |
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
 | The developer finds the brief is not ready | it goes back through plan and approval once; a second time is a stop |
+| A second lead is started on the ticket | it plans, builds, labels and reviews nothing. It names the holder and asks whether to take the ticket over; in backlog mode it skips the issue |
+| You tell a lead to take an issue over | it releases the old claim by name and carries on from what GitHub shows. The old lead and its developer see at their next check that they lost the issue, and stop |
+| Two leads work in one repository | each has its own limit of three in flight. Serialised areas, and briefs that name the same file, are checked across all leads |
+| An issue has a PR or a branch, but no claim | it is treated as somebody's work, and the lead asks before it touches it |
 | Two sessions want one issue | `implement` and `plan`, started by hand, claim it with a comment, and the earliest claim wins. `implement` stops and names the holder; `plan` asks you whether to take it over. An issue someone claimed by hand, with the assignee or `in-progress`, is respected too |
 | Somebody takes over an issue a developer is building | the developer checks the claim before its first push of code and before it acts on review feedback, and stops without pushing |
-| A lane dies mid-work | the branch and claim remain with no session on them; the lead starts `/agent-pipeline:implement <n> resume` on that branch |
-| The lead's session is cleared or lost | nothing is lost: the stage of every issue is read from GitHub |
+| A lane dies mid-work | the branch and claim remain with no session on them; the lead that holds the issue starts `/agent-pipeline:implement <n> resume claim <id>` on that branch. A missing lane on an issue it does not hold is not its to restart |
+| The lead's session is cleared or lost | nothing is lost: the stage of every issue is read from GitHub. After `/clear` in the desktop app the lead keeps its claims and resumes with no question. A **new** session, or `/clear` in a plain terminal, does not hold them: it asks once per ticket before it takes over |
 | The diff reaches a danger zone the plan did not name | the PR stays a draft and you are asked |
 | A fix for one reviewer breaks something else | only the reviewers that asked for changes run again, and the danger check runs on every push |
 | A reviewer finds a real problem outside the brief | it becomes a follow-up issue, without `ready-for-agent`, for you to promote |
@@ -225,7 +232,7 @@ sequenceDiagram
 - **Small handoffs, not conversations.** Lanes pass issues, PR bodies and one-line verdicts. No session ever reads another's transcript, and a lane's status line comes first because the lead may see only 400 characters of it.
 - **A lane has no user in it.** Questions and plans go on the issue, and only the lead talks to you.
 - **Fresh context per developer.** A developer is never forked from the lead: the issue is the brief. If the issue isn't enough, the fix is a better issue.
-- **State lives in GitHub.** The lead can `/clear` at any time and rebuild its state from `gh`.
+- **State lives in GitHub.** The lead can `/clear` at any time and rebuild its state from `gh`; in the desktop app it keeps its claims too.
 - **The lead never reads a diff.** The PR body and CI carry the evidence, and each reviewer reads the diff once, in its own context, through one lens.
 - **The plan is the issue, not a file.** Each lane has its own worktree, so a plan file in one does not exist in the next. GitHub is the one place every lane can read.
 - **The PR is a draft until it is approved.** CI needs a PR to run on and reviewers need one to read, so it opens early; marking it ready is the handoff to you.
@@ -234,13 +241,13 @@ sequenceDiagram
 
 ## Guardrails
 
-- 🔒 **Claim lock.** One session holds an issue at a time. `implement` and `plan`, started by hand, claim it with a `Claim:` comment, and a script gives it to the earliest one. `in-progress` and the assignee are the visible sign, and are how a person claims one by hand. Only a person decides to take an issue over from someone else: `/agent-pipeline:implement <n> resume`, typed by hand, does it.
+- 🔒 **Claim lock.** One session holds an issue at a time. `drive` claims it with a `Claim:` comment before it plans or builds, and its developers work under that claim; `implement` and `plan`, started by hand, claim it themselves. A script gives it to the earliest claim, and `drive` checks it again right before it marks a PR ready or merges it. `in-progress` and the assignee are the visible sign, and are how a person claims one by hand. Only a person decides to take an issue over from someone else: a yes to `drive`, or `/agent-pipeline:implement <n> resume` typed by hand, does it. A session on an older version of the plugin does not read claims: it sees only `in-progress`, the assignee, and a branch or PR, so it can still plan a ticket that another session of the same account is planning. Update every machine.
 - 🌳 **One worktree per developer.** Never the shared checkout. The skill checks, and moves itself into a worktree if it has to.
 - 🚦 **Permissions.** Routine commands are allowed. Pushing to the default branch, force pushing and `--admin` merges are denied. These rules match the text of a command, so they are not a security boundary: protect the default branch on GitHub too, which `adopt` offers to do.
 - ✅ **Merges.** Yours by default. With *Merge* `auto`, only after every reviewer approved, on green CI, with the method the repository already uses.
 - 🚧 **Danger zones.** A script checks every PR's files against the paths you listed, and an unapproved hit stops the PR as a draft.
 - 🙋 **Plan approval.** In ticket mode nothing is built until you approve the plan; the approval is a label and a comment on the issue.
-- 🧵 **Serialised areas.** Two issues in an area such as migrations never run at once.
+- 🧵 **Serialised areas.** Two issues in an area such as migrations never run at once, whichever lead holds them.
 - 🗄️ **Schema changes.** Any PR that changes the schema or stored data gets every operation listed on the PR, marked additive or not, before it merges.
 
 ## Requirements
