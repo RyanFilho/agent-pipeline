@@ -68,7 +68,7 @@ After an update, run `/agent-pipeline:adopt` again in a project to bring its set
 
 Run `drive` on the same ticket again at any time: it reads where the ticket stands from GitHub and carries on from there. From a new session, it first asks whether to take the ticket over from the old one. For part of the backlog, repeat the same words: GitHub does not hold them.
 
-Issues filed from the templates are `ready-for-agent` straight away, so backlog mode builds them without a plan step. The developer checks each brief before building, and one that is not ready goes back through the plan lane. To plan in conversation instead of through a lane, run `/agent-pipeline:plan <idea>`, or `/agent-pipeline:plan 12 15 18` to make existing issues ready.
+Issues filed from the templates are `ready-for-agent` straight away, so backlog mode builds them without a plan step. The developer checks each brief before building, and one that is not ready goes back through the plan lane. In a public repository they are not: anyone can open an issue there, and GitHub applies a template's labels whoever the author is, so `adopt` leaves the label out. A maintainer adds `ready-for-agent` to the issues an agent may build, or runs `/agent-pipeline:plan <n>` on them. To plan in conversation instead of through a lane, run `/agent-pipeline:plan <idea>`, or `/agent-pipeline:plan 12 15 18` to make existing issues ready.
 
 ## What's inside
 
@@ -121,7 +121,7 @@ It inspects the repository, shows what it found, and asks once for anything it h
   - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused. The plugin's claim and danger check scripts are not in the list: a hook of the plugin approves them. The two rules that older versions added for them are removed, because they also matched other `node` commands. Update the plugin on every machine before you run `adopt` again, or a teammate on an older version gets prompts for the two scripts
   - the plugin's marketplace, and the plugin enabled; each teammate still [installs it](#install) once
 - **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on. An existing label with the same role is renamed, so its issues keep it.
-- **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. An optional *Human check* template files `ready-for-human` issues.
+- **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. They label issues `ready-for-agent`, except in a public repository, where that label is left out. If a private repository becomes public, run `adopt` again. An optional *Human check* template files `ready-for-human` issues.
 - **`CLAUDE.md`**: the pipeline's rules, plus an exception if the project tells agents not to commit or run tests unless asked. If the file is over about 200 lines, `adopt` offers to split it into path-scoped `.claude/rules/`, and says how many tokens every session pays for it.
 - **CI**: suggested `paths-ignore` lines, so a change to agent config does not deploy.
 - **Default branch protection**: if there is none, an offer to add a GitHub ruleset that takes changes only through a pull request.
@@ -281,7 +281,7 @@ sequenceDiagram
 | The reviewer could not "request changes" on its own PR | post a PR comment instead |
 | `gh pr merge --delete-branch` failed | delete the remote branch separately, because a worktree still has it checked out |
 | A PR with no CI checks read as red | `gh pr checks` exits 1 on "no checks reported"; skills now tell that apart, and the *No CI checks* setting decides |
-| New issues waited on a person to triage them | templates file them `ready-for-agent`; the developer's preflight checks the brief and hands back what is not ready |
+| New issues waited on a person to triage them | templates file them `ready-for-agent`, except in a public repository, where a maintainer adds the label; the developer's preflight checks the brief and hands back what is not ready |
 | A worktree refused chained commands | one literal command per call in every skill |
 | A lane asked a question nobody was there to answer | lanes post questions on the issue and report a status line; the lead asks you |
 | Finished lanes piled up in the sidebar | the lead archives the ones it started once their PR is merged, at the start of every pass |
