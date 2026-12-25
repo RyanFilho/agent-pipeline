@@ -39,7 +39,15 @@ const fill = (entry) => {
 
 const template = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
 const exists = fs.existsSync(targetPath);
-const target = exists ? JSON.parse(fs.readFileSync(targetPath, 'utf8').replace(/^﻿/, '')) : {};
+const source = exists ? fs.readFileSync(targetPath, 'utf8').replace(/^﻿/, '') : '{}';
+let target;
+try {
+  target = JSON.parse(source);
+} catch {
+  // Not the parser's message: it can quote the file, which may hold a token.
+  console.error(`merge-settings: ${targetPath} is not valid JSON, so it was not changed: remove any comments and trailing commas, then run this again`);
+  process.exit(1);
+}
 
 // Keys older templates added that Claude Code no longer uses, with the value they were given.
 const RETIRED = { advisorModel: 'opus' };
