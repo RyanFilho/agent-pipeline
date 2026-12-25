@@ -183,6 +183,7 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | open, *Verify after deploy* is `on`, and a merged PR opens with `Refs #<n>` (`gh pr list --state merged --search "<n> in:body" --json number,body`) | The user merged it: [release](#claims) it, then `gh issue edit <n> --add-label verify-after-deploy --remove-label ready-for-agent`. If the release answered anything but `RELEASED`, the claim was not yours: add `--remove-label in-progress` to that command. If it exits 1, change nothing |
 | held by another session: `HELD`, or `FREE` with an open PR or a branch that names it | Not yours, whatever its labels say. [A stop](#claims) in ticket mode, skipped in backlog mode |
 | `needs-approval` | [Approval](#2-approval) if no PR names it, the [danger stop](#the-danger-check) if one does. Ask again |
+| `blocked`, and it has a live wait on a PR | [A wait on a PR](#a-wait-on-a-pr): end the wait if the PR is merged or closed |
 | `blocked`, `deferred` or `ready-for-human` | Not an agent's. Say why and leave it |
 | `needs-info`, and the newest comment starts with `Plan blocked: `, not counting claim comments | [A blocked plan waits](#a-blocked-plan-waits): a stop. Ask again, and start nothing |
 | a sub-issue whose `state` is `OPEN` | A parent: drive those children |
@@ -247,6 +248,76 @@ Leave out every comment whose first line starts with `Claim: ` or `Claim release
 - **Somebody removes `needs-info`**, for example after editing the body.
 
 After either of the last two the row no longer matches, so the ticket takes the first row below it that does, usually [Plan](#1-plan).
+
+### A wait on a PR
+
+An issue that a developer reported as waiting on [an open PR in this repository](#open-prs-with-or-without-open-issues) carries `blocked` and a comment that names the PR. For each issue in the work set that carries `blocked`, read the comments and the signed-in user:
+
+```bash
+gh api user --jq .login
+gh issue view <n> --json comments
+```
+
+Take only the comments whose `author.login` is that login **and** whose first line starts with `Waits on PR #` or `No longer waits on a PR`. Comments by anyone else never count, whatever they say. **The wait is live when the newest of these starts with `Waits on PR #`.** If it is not, or there is none, the row does not match: go on down the table.
+
+For a live wait, read each PR named before the first colon of that line:
+
+```bash
+gh pr view <m> --json state,url
+```
+
+Take the first row that fits:
+
+| The PRs | What you do |
+|---|---|
+| one cannot be read | Nothing: the wait goes on. Show the user the message |
+| one is `CLOSED`, so it was not merged | [It was closed without a merge](#it-was-closed-without-a-merge) |
+| one is `OPEN` | Nothing: the wait goes on. Name the PR under *Waits on* in [the pass's table](#talking-to-the-user) |
+| all are `MERGED` | [All are merged](#all-are-merged) |
+
+"Nothing" means no claim, no comment and no label. A PR from a fork counts here like any other, by its state alone: nobody but a maintainer can merge it. It still never names an issue or changes a claim, and you still never review or merge it.
+
+The last two sections claim the issue first, without `--build`, because it may not be able to start yet:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>
+```
+
+On anything but `MINE`, change nothing and follow [Claims](#claims).
+
+#### It was closed without a merge
+
+1. Comment, naming each PR that was closed:
+
+   ```bash
+   gh issue comment <n> --body "No longer waits on a PR: PR #<m> was closed without a merge."
+   ```
+
+2. [Release](#claims) the issue. If the answer is not `RELEASED`, change no label.
+3. Hand it back:
+
+   ```bash
+   gh issue edit <n> --remove-label blocked --remove-label ready-for-agent --add-label needs-info
+   ```
+
+4. Tell the user. Start nothing for the issue in this pass.
+
+#### All are merged
+
+1. Take the label off:
+
+   ```bash
+   gh issue edit <n> --remove-label blocked
+   ```
+
+2. Comment, naming each PR:
+
+   ```bash
+   gh issue comment <n> --body "No longer waits on a PR: PR #<m> is merged."
+   ```
+
+3. [Release](#claims) the issue if you claimed it only for this. *Implement* takes its own claim.
+4. Read its stage again from the top of [the table](#the-stage-of-an-issue).
 
 ### In flight or stale
 
@@ -397,8 +468,8 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label
 
 - `Blocked: not ready - …`, the first time: comment the reason on the issue, [release](#claims) it, then remove `plan-approved` and `ready-for-agent`, and send it through [Plan](#1-plan) and [Approval](#2-approval) again. A second time is a [stop](#when-you-stop).
 - `Blocked: claimed by …`: somebody took the issue over. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` and follow [Claims](#claims); write nothing on the issue.
-- `Blocked:` names another issue in this repository that it waits on: follow [It waits on another issue](#it-waits-on-another-issue).
-- Any other `Blocked:`: comment the reason and [release](#claims) the issue, then change its labels. Use `needs-info` for a question only a person can answer, and `blocked` when it waits on something outside this repository's issues, such as a vendor, an external change or an issue in another repository:
+- `Blocked:` names an issue or a PR in this repository that it waits on, alone or among other things: follow [It waits on another issue or a PR](#it-waits-on-another-issue-or-a-pr).
+- Any other `Blocked:`: comment the reason and [release](#claims) the issue, then change its labels. Use `needs-info` for a question only a person can answer, and `blocked` when it waits on something outside this repository, such as a vendor, an external change, or an issue or PR in another repository:
 
   ```bash
   gh issue edit <n> --remove-label ready-for-agent --add-label needs-info
@@ -412,34 +483,85 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label
 - CI still red after the developer's two attempts: a [stop](#when-you-stop).
 - CI `green`, or `none` with `Blocked: none`: run [the danger check](#the-danger-check), then go to [Review](#4-review).
 
-### It waits on another issue
+### It waits on another issue or a PR
 
-The order between issues lives in GitHub's blocked-by links, which clear themselves when the blocker closes. The `blocked` label does not, so never use it for this. Read the issue the report names, and the links that exist:
+The order between issues lives in GitHub's blocked-by links, which clear themselves when the blocker closes. The `blocked` label does not, so never use it for a wait on issues alone. Links join issues only, so a wait on an open PR lives in a comment and the label `blocked`, and [a later pass](#a-wait-on-a-pr) ends it.
+
+Read each issue the report names, and the links that exist:
 
 ```bash
 gh issue view <blocker> --json state,url,labels
 gh issue view <n> --json blockedBy
 ```
 
-`blockedBy` lists closed blockers too, so take the state and labels of `<blocker>` from the first call. If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link. If the `url` is a pull request's, this section does not apply: treat the report as any other `Blocked:`.
+`blockedBy` lists closed blockers too, so take the state and labels of `<blocker>` from the first call. If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link.
 
-**If the blocker is open and not labelled `verify-after-deploy`:**
+Read each PR the report names, and each number whose `url` above is a pull request's, with:
 
-1. Link it, unless it is already among the links:
+```bash
+gh pr view <m> --json state,url
+```
+
+An issue or PR in another repository is something outside this one: do not look its number up here.
+
+**A report has one outcome,** however many things it names. Take the first row that fits:
+
+| The report names | Outcome |
+|---|---|
+| an issue that is closed, or open and labelled `verify-after-deploy`; a PR that is `MERGED` or `CLOSED`; an issue that cannot be linked; an issue or PR that cannot be read; or also a question only a person can answer | [`needs-info`](#one-thing-named-holds-nothing-back) |
+| something outside this repository, such as a vendor, or an issue or PR in another repository | [`blocked`, without `ready-for-agent`](#something-named-is-outside-this-repository) |
+| open PRs, with or without open issues | [A wait on the PRs](#open-prs-with-or-without-open-issues) |
+| only open issues | [Links alone](#only-open-issues) |
+
+Whatever the row, first link **each** issue the report names that is in this repository, open and not labelled `verify-after-deploy`, unless it is already among the links:
+
+```bash
+gh issue edit <n> --add-blocked-by <blocker>
+```
+
+If `gh` rejects the flag as unknown, use the calls for an [older `gh`](#blockers-and-sub-issues). If a link cannot be made, the first row fits after all.
+
+Every comment below is posted with `gh issue comment <n> --body-file <file>`. Only a wait on PRs may start its comment with `Waits on PR #`: a later pass reads that line.
+
+#### One thing named holds nothing back
+
+Do not start the issue again by yourself. The work it waited on is merged or closed, or the link is missing, so nothing would hold the issue back, and the next developer could report the same. One such thing is enough, whatever else the report names.
+
+Comment the reason and what you found, [release](#claims) the issue, then:
+
+```bash
+gh issue edit <n> --remove-label ready-for-agent --add-label needs-info
+```
+
+#### Something named is outside this repository
+
+Comment the reason, [release](#claims) the issue, then:
+
+```bash
+gh issue edit <n> --remove-label ready-for-agent --add-label blocked
+```
+
+Nothing ends this wait by itself, even if the report also names an open PR: a person removes `blocked`.
+
+#### Open PRs, with or without open issues
+
+1. Comment on the issue. The first line of the file is exactly `Waits on PR #<a>: <reason>`, or `Waits on PR #<a>, PR #<b>: <reason>` for several. Name only the PRs before the colon; the links hold the issues.
+2. [Release](#claims) the issue. If the answer is not `RELEASED`, change no label.
+3. Add `blocked`, and leave the other labels alone: the issue **keeps** `ready-for-agent`, and `plan-approved` if it has it.
 
    ```bash
-   gh issue edit <n> --add-blocked-by <blocker>
+   gh issue edit <n> --add-label blocked
    ```
 
-   If `gh` rejects the flag as unknown, use the calls for an [older `gh`](#blockers-and-sub-issues).
+The issue stays in the backlog list, and `blocked` keeps every lead and developer from starting it until [the wait ends](#a-wait-on-a-pr).
 
-2. [Release](#claims) the issue, which removes `in-progress` and the assignee.
-3. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
-4. Comment the reason with `gh issue comment <n> --body-file <file>`. The file holds `Waits on #<blocker>: <reason>`.
+#### Only open issues
 
-*Choose* drops the issue while the blocker [counts](#3-implement), and the next pass after that can start it. If the report names several such issues, link each one.
+1. [Release](#claims) the issue, which removes `in-progress` and the assignee.
+2. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
+3. Comment the reason. The file holds `Waits on #<blocker>: <reason>`.
 
-**If the blocker is already closed, is open and labelled `verify-after-deploy`, or the link cannot be made:** do not link it and do not start the issue again by yourself. Its work is merged or the link is missing, so nothing would hold the issue back, and the next developer could report the same. Comment what you found, release the issue, then remove `ready-for-agent` and add `needs-info` with the command above. If the report names several issues, one like this is enough: link the others as above, but still end with `needs-info`.
+*Choose* drops the issue while a blocker [counts](#3-implement), and the next pass after that can start it.
 
 ### The danger check
 
