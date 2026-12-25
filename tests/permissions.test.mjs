@@ -64,3 +64,15 @@ test('lanes can push their branch, and nothing that reaches the default branch',
     'gh pr merge 1 --merge --admin',
   ]) assert.equal(decide(permissions, command), 'deny', command);
 });
+
+test('lanes can run the scripts of the plugin', (t) => {
+  const dir = tempDir(t);
+  merge(dir);
+  const { permissions } = read(dir);
+  for (const command of [
+    'node "C:/Users/x/.claude/plugins/agent-pipeline/scripts/danger-check.mjs" --pr 7',
+    'node /home/x/agent-pipeline/scripts/claim.mjs show 7',
+    'node "C:/Users/x/.claude/plugins/agent-pipeline/scripts/claim.mjs" take 7 --build --serial "area: skills"',
+    'node /home/x/agent-pipeline/scripts/claim.mjs release 7 --by local_1',
+  ]) assert.equal(decide(permissions, command), 'allow', command);
+});
