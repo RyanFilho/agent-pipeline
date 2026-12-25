@@ -119,8 +119,10 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 | danger check script | matches a PR's files against the project's danger zones | `clear`, or the zones it touches |
 | claim script | claims an issue for one session, by comments on the issue: the earliest active claim wins | `MINE`, `FREE`, `HELD` with the holder, or `RELEASED` |
 | body check script | says whether an issue's body, as it stands, was written or approved by someone who can push | `APPROVED`, or `UNAPPROVED` with who wrote it and when |
+| `/agent-pipeline:ui-check` | **UI check by hand**: opens the pages of a web app in three browsers, on your machine. See [UI check](#ui-check) | `UI check: PASS` or `FAIL`, one line per kind of check, and the path of the report |
+| UI check script | does the work of the skill above, without a model. The pipeline does not run it yet | the same summary |
 | UI gate script | says whether an issue, a set of files or a PR needs a UI check, by the label `ui-check` and the project's *UI check paths*, and whether the result a PR reports still holds. No skill calls it yet | `NEEDED` with the reason, or `NOT NEEDED`; for a PR also `MISSING`, `FAILED`, `OLDER` or `PASSED` |
-| script approval hook | approves a plain run of the plugin's own claim, danger check, body check and UI gate scripts, and no other command | no prompt for those four scripts |
+| script approval hook | approves a plain run of the plugin's own claim, danger check, body check and UI gate scripts, and of the UI check script without options, and no other command | no prompt for those five scripts |
 | commit guard hook | refuses commits of local Claude config, and commits that introduce broken encoding | an error message Claude can act on |
 
 ## When `drive` stops
@@ -138,7 +140,7 @@ It asks you for six things, batched, each with a recommended answer. Everything 
 
 ### Danger zones
 
-`.claude/agent-pipeline.md` lists them as path globs: migrations, auth, CI workflows, whatever is costly to get wrong in the project. The pipeline's own settings and permissions are always one, `pipeline-config`: `.claude/agent-pipeline.md`, `.claude/settings.json`, and `.claude/ui-check.json`, which is reserved for the commands of the UI check.
+`.claude/agent-pipeline.md` lists them as path globs: migrations, auth, CI workflows, whatever is costly to get wrong in the project. The pipeline's own settings and permissions are always one, `pipeline-config`: `.claude/agent-pipeline.md`, `.claude/settings.json`, and `.claude/ui-check.json`, which holds the commands of the [UI check](#ui-check).
 
 - The plan names the zones its briefs will touch, and approving the plan approves those zones for those issues.
 - On every push, the lead runs `scripts/danger-check.mjs` on the PR's file list. A model does not decide what counts.
@@ -153,7 +155,7 @@ It inspects the repository, shows what it found, and asks once for anything it h
 
 - **`.claude/agent-pipeline.md`**: the repository, merge method, build and test commands, the [workflow settings](#workflow-settings) (with the deployed app and how to read its live commit, when *Verify after deploy* is on), labels (including the ones every issue must carry, which filed follow-ups get too), areas that must not run in parallel, the [danger zones](#danger-zones), and the project's gates. Every pipeline session reads it.
 - **`.claude/settings.json`**:
-  - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused. They cover both the Bash and the PowerShell tool. If your project has Bash deny rules of its own without a PowerShell form, `adopt` names them and offers to add it. The plugin's claim, danger check, body check and UI gate scripts are not in the list: a hook of the plugin approves them. The two rules that older versions added for the first two are removed, because they also matched other `node` commands. Update the plugin on every machine before you run `adopt` again, or a teammate on an older version gets prompts for those two scripts
+  - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused. They cover both the Bash and the PowerShell tool. If your project has Bash deny rules of its own without a PowerShell form, `adopt` names them and offers to add it. The plugin's claim, danger check, body check, UI gate and UI check scripts are not in the list: a hook of the plugin approves them. The two rules that older versions added for the first two are removed, because they also matched other `node` commands. Update the plugin on every machine before you run `adopt` again, or a teammate on an older version gets prompts for those two scripts
   - `CLAUDE_CODE_USE_POWERSHELL_TOOL` set to `0`, unless the project already sets it. It turns the PowerShell tool off where Git Bash is installed, because the pipeline's commands are written for Bash
   - the plugin's marketplace, and the plugin enabled; each teammate still [installs it](#install) once
 - **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on. An existing label with the same role is renamed, so its issues keep it.
@@ -201,6 +203,61 @@ The lead never starts a `verify-after-deploy` issue. It lists them at the end of
 It answers with one line per issue: `PASS`, `FAIL`, `WAITING` or `SKIPPED`.
 
 **A merged issue that waits on its deploy check no longer holds back the issues it blocks.** The label `verify-after-deploy` says that the work is merged, so the lead and the developer do not count that issue as a blocker. If the check fails, the label goes and the issue is a blocker again for whatever has not started; work already started carries on. A blocker in another repository, or one whose labels cannot be read, counts until it closes. So does every open blocker with a `gh` older than 2.94.
+
+## UI check
+
+`/agent-pipeline:ui-check` builds and serves your web app on your own machine, and opens its pages in Chromium, Firefox and WebKit at phone and desktop sizes. It works with any framework. A script does the work, so the agent reads only a short summary:
+
+```text
+UI check: FAIL on 3f1c0a9be2d4c5f6a7b8091a2b3c4d5e6f708192
+PASS page errors
+PASS response status
+PASS loading
+FAIL sideways scroll: /orders, webkit, phone (+2 more)
+Report: .ui-check/20261225101530-3fa9c1/report.json
+```
+
+A page fails when it throws an error that nothing catches, answers with a status of 400 or more, does not load within 30 seconds, or is more than one pixel wider than the window. The report and a screenshot of each failed page are in `.ui-check/` in the folder you ran it in, which git ignores. The first line ends in `with uncommitted changes` when your files differ from the commit. You run it by hand: the pipeline does not call it yet.
+
+**The config** is `.claude/ui-check.json`:
+
+```json
+{
+  "build": "npm run build",
+  "serve": "npm run preview -- --port {port}",
+  "pages": ["/", "/orders"]
+}
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `build` | none | a command, run once before serving |
+| `serve` | required | the command that starts the app and keeps running. `{port}` in it is replaced by a free port, which is also in the environment variable `PORT` |
+| `url` | `http://localhost:{port}` | the base URL. Its host must be `localhost` or `127.0.0.1`, and its port `{port}` |
+| `ready` | `/` | the path that answers with a status below 400 once the app is up |
+| `readySeconds` | `120` | how long to wait for that |
+| `timeoutMinutes` | `15` | the limit for the whole run, without the install of the browsers |
+| `pages` | required | the paths to open, each starting with one `/` |
+| `browsers` | all three | any of `chromium`, `firefox`, `webkit` |
+| `sizes` | `{"phone": [390, 844], "desktop": [1440, 900]}` | names, each with a width and a height |
+
+**New commands need your yes.** The script runs `build` and `serve` only when they are the same as in the copy of the config on `origin/<default branch>`, so a branch cannot bring commands of its own. Otherwise it names them and runs nothing, unless it gets `--new-commands`. The skill shows you the commands and asks first. That is also the case the first time, before the config is merged. What a command calls, such as a script in `package.json`, is not compared.
+
+**The browsers** are installed by the first run, in `~/.agent-pipeline/ui-check/`, at versions the plugin pins. They take several hundred MB, about 900 on Windows. The folder that Playwright shares between projects is not used. A plugin update can pin a new version, which gets a folder of its own; you can delete the older `tools-…` folders. On Linux, a browser may need system libraries: the error then says which.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | every check passed |
+| `2` | a check failed |
+| `1` | the check could not run, and the reason is on stderr: for example a mistake in the config, an app that never answered, or a browser that could not start |
+
+**Limits:**
+
+- WebKit is close to Safari, but it is not iOS. The phone size is a small window, not a phone: no touch, and no `viewport` meta tag. Check what needs a real device by hand.
+- It sees each page as it loads, without a sign-in and without a click.
+- A page that hides its overflow with `overflow-x: hidden` can still count as too wide.
+- The app must take its port from `{port}` or `PORT`. One that needs a database or other services needs a start script of its own.
+- If the script itself is killed outright, the app can keep running.
 
 ## A request, end to end
 
@@ -306,7 +363,7 @@ sequenceDiagram
 
 - 🔒 **Claim lock.** One session holds an issue at a time. `drive` claims it with a `Claim:` comment before it plans or builds, and its developers work under that claim; `implement` and `plan`, started by hand, claim it themselves. A script gives it to the earliest claim, and `drive` checks it again right before it marks a PR ready or merges it. `in-progress` and the assignee are the visible sign, and are how a person claims one by hand. Only a person decides to take an issue over from someone else: a yes to `drive`, or `/agent-pipeline:implement <n> resume` typed by hand, does it. Taking over a claim by hand never takes the issue from a session that claimed it first. A session on an older version of the plugin does not read claims: it sees only `in-progress`, the assignee, and a branch or PR, so it can still plan a ticket that another session of the same account is planning. Update every machine.
 - 🌳 **One worktree per developer.** Never the shared checkout. The skill checks, and moves itself into a worktree if it has to.
-- 🚦 **Permissions.** Routine commands are allowed. A hook approves the plugin's claim, danger check, body check and UI gate scripts, only as a plain `node` command with the plugin's own path; where hooks are turned off, a lane is asked. Pushing to the default branch, force pushing and `--admin` merges are denied. These rules match the text of a command, so they are not a security boundary: protect the default branch on GitHub too, which `adopt` offers to do.
+- 🚦 **Permissions.** Routine commands are allowed. A hook approves the plugin's claim, danger check, body check, UI gate and UI check scripts, only as a plain `node` command with the plugin's own path, and the UI check only without `--new-commands`; where hooks are turned off, a lane is asked. Pushing to the default branch, force pushing and `--admin` merges are denied. These rules match the text of a command, so they are not a security boundary: protect the default branch on GitHub too, which `adopt` offers to do.
 - ✅ **Merges.** Yours by default. With *Merge* `auto`, only after every reviewer approved, on green CI, with the method the repository already uses.
 - 🚧 **Danger zones.** A script checks every PR's files against the paths you listed, and an unapproved hit stops the PR as a draft.
 - 🙋 **Plan approval.** In ticket mode nothing is built until you approve the plan; the approval is a label and a comment on the issue.
@@ -318,7 +375,7 @@ sequenceDiagram
 - A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in. Version 2.94 or later is recommended: it reads and sets blockers and sub-issues directly. With an older one the skills fall back to `gh api`, which gives the same result in more calls, except that a blocker labelled `verify-after-deploy` still holds back the issues it blocks.
 - **The Claude desktop app** for the automatic part: `/agent-pipeline:drive` starts the plan and implement lanes with the app's session tools. In a plain terminal, the lead tells you what to run: `/agent-pipeline:plan <n>` with you in the session, then, for each ready issue, `/agent-pipeline:implement <n> claim <id>` in a session and git worktree of its own. The lead claims the issue first and fills in the `<id>`. Paste the developer's report back to the lead, and the lead's messages to the developer. If you only run `drive` again, it reads the PR: once the checks have finished green it goes on to the danger check and review, and otherwise it lists the issue as waiting on the developer. An issue you never start stays claimed until you tell the lead to release it.
 - On Windows, Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads/win): the pipeline's commands are written for Bash.
-- Node.js, for the plugin's hooks (the commit guard, and the approval of its claim, danger check, body check and UI gate scripts) and its scripts.
+- Node.js, for the plugin's hooks (the commit guard, and the approval of its claim, danger check, body check, UI gate and UI check scripts) and its scripts. The [UI check](#ui-check) needs Node 20 or later, and npm.
 - Every pipeline session must use the same permission mode, or messages between sessions are not delivered.
 - Run `drive` at high effort: a session cannot start a lane above its own effort.
 
@@ -338,17 +395,18 @@ sequenceDiagram
 | A worktree refused chained commands | one literal command per call in every skill |
 | A lane asked a question nobody was there to answer | lanes post questions on the issue and report a status line; the lead asks you |
 | Finished lanes piled up in the sidebar | the lead archives the ones it started once their PR is merged, at the start of every pass |
-| A lane stalled on a permission prompt | every command a lane runs is in the allow list `adopt` merges, or is one of the plugin's four scripts that its hook approves |
+| A lane stalled on a permission prompt | every command a lane runs is in the allow list `adopt` merges, or is one of the plugin's five scripts that its hook approves |
 
 ## Layout
 
 ```text
 .claude-plugin/   plugin.json, marketplace.json
-skills/           drive, plan, implement, verify, adopt
+skills/           drive, plan, implement, verify, ui-check, adopt
 agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, consultant.md
 hooks/            hooks.json, guard-commit.mjs, allow-scripts.mjs
-scripts/          danger-check.mjs, claim.mjs, body-check.mjs, ui-gate.mjs, merge-settings.mjs, split-claude-md.mjs,
+scripts/          danger-check.mjs, claim.mjs, body-check.mjs, ui-gate.mjs, ui-check.mjs, merge-settings.mjs, split-claude-md.mjs,
                   and path-rules.mjs, which danger-check.mjs and ui-gate.mjs share
+scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, pages.mjs, and the pinned versions in tools/
 tests/            for the scripts, the hooks and the permission rules: node --test tests/
 templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
                   verify-after-deploy-field.yml, human-check.yml
