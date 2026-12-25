@@ -218,6 +218,18 @@ test('the lead can read when `blocked` was set, and only read', (t) => {
   }
 });
 
+test('a developer can replace the body of its PR from a file, and edit nothing else without a prompt', (t) => {
+  const dir = tempDir(t);
+  merge(dir);
+  const { permissions } = read(dir);
+  for (const tool of TOOLS) {
+    assert.equal(decide(tool, permissions, 'gh pr edit 12 --body-file C:/scratch/body.md'), 'allow', tool);
+    for (const command of ['gh pr edit 12 --body "x"', 'gh pr edit 12 --base other', 'gh pr edit 12 --add-label x', 'gh pr edit 12']) {
+      assert.equal(decide(tool, permissions, command), 'ask', `${tool}: ${command}`);
+    }
+  }
+});
+
 // hooks/allow-scripts.mjs approves the plugin's own scripts: see allow-scripts.test.mjs.
 test('no rule approves a node command because it names a script of the plugin', (t) => {
   const dir = tempDir(t);

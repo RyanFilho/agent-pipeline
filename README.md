@@ -120,8 +120,8 @@ Issues filed from the templates are `ready-for-agent` straight away, so backlog 
 | claim script | claims an issue for one session, by comments on the issue: the earliest active claim wins | `MINE`, `FREE`, `HELD` with the holder, or `RELEASED` |
 | body check script | says whether an issue's body, as it stands, was written or approved by someone who can push | `APPROVED`, or `UNAPPROVED` with who wrote it and when |
 | `/agent-pipeline:ui-check` | **UI check by hand**: opens the pages of a web app in three browsers, on your machine. See [UI check](#ui-check) | `UI check: PASS` or `FAIL`, one line per kind of check, and the path of the report |
-| UI check script | does the work of the skill above, without a model. The pipeline does not run it yet | the same summary |
-| UI gate script | says whether an issue, a set of files or a PR needs a UI check, by the label `ui-check` and the project's *UI check paths*, and whether the result a PR reports still holds. No skill calls it yet | `NEEDED` with the reason, or `NOT NEEDED`; for a PR also `MISSING`, `FAILED`, `OLDER` or `PASSED` |
+| UI check script | does the work of the skill above, without a model. The developer runs it when *Visual QA* is `labelled` and the gate below asks for it | the same summary |
+| UI gate script | says whether an issue, a set of files or a PR needs a UI check, by the label `ui-check` and the project's *UI check paths*, and whether the result a PR reports still holds. The planner, the developer and the lead call it when *Visual QA* is `labelled` | `NEEDED` with the reason, or `NOT NEEDED`; for a PR also `MISSING`, `FAILED`, `OLDER` or `PASSED` |
 | script approval hook | approves a plain run of the plugin's own claim, danger check, body check and UI gate scripts, and of the UI check script without options, and no other command | no prompt for those five scripts |
 | commit guard hook | refuses commits of local Claude config, and commits that introduce broken encoding | an error message Claude can act on |
 
@@ -134,7 +134,7 @@ It asks you for six things, batched, each with a recommended answer. Everything 
 | **Plan approval** | the plan lane has filed the briefs (ticket mode only) | `needs-approval` |
 | **Open question** | a lane needs a product or design decision only a person can make, or a ticket cannot be planned as it stands: it is already built, not this repository's, or has no request in it | `needs-info` |
 | **Danger zone** | a PR touches a zone you have not approved for that issue | `needs-approval` |
-| **No convergence** | the same reviewer asks for changes twice, a brief is `not ready` twice, CI stays red after two attempts, or the developer contests a finding | `needs-info` |
+| **No convergence** | the same reviewer asks for changes twice, a brief is `not ready` twice, CI stays red after two attempts, a needed [UI check](#ui-check-pipeline) is missing, failed or out of date twice in a row, or the developer contests a finding | `needs-info` |
 | **Unclear request** | your words could mean existing issues or something new to build, or the number of slots is not clear | nothing: there is no issue yet |
 | **A claim held by another session** | another lead, developer or person holds the ticket (ticket mode only). The lead names the holder, since when, the last activity and any branch or PR, and asks whether to take it over. In backlog mode it skips the issue and lists it under the table; answer `take over #<n>` to take it | nothing: the issue is not its own |
 
@@ -173,7 +173,7 @@ Eight settings in `.claude/agent-pipeline.md` change how the lead, a developer a
 | Setting | Default | Alternative |
 |---|---|---|
 | **Test cadence** | `inner-loop`: build and fast tests while implementing, slow tests once at the end | `end-only`: nothing runs while implementing. The build, fast tests and slow tests run once each, in full, before the PR. A failure reruns only the failing tests, then the full set once more |
-| **Visual QA** | `required`: each touched screen in every theme, at phone, tablet and desktop widths, recorded in the PR | `none`: no rendered checks, for a project with no UI or one that does not gate on them |
+| **Visual QA** | `required`: each touched screen in every theme, at phone, tablet and desktop widths, recorded in the PR | `none`: no rendered checks, for a project with no UI or one that does not gate on them. `labelled`: a script checks the pages on the developer's machine before the push, only for the issues that need it. See [UI check in the pipeline](#ui-check-pipeline) |
 | **Verify after deploy** | `off`: every issue closes when its PR merges | `on`: an issue whose *Verify after deploy* section is filled in gets `Refs #<n>`, not `Fixes #<n>`. After the merge the lead labels it `verify-after-deploy` (on its next pass, when you merged it yourself), and it stays open |
 | **No CI checks** | `blocked`: a PR on which no CI check runs goes no further | `green`: for CI filtered by path, where a docs or agent-config PR gets no checks at all. Such a PR counts as green |
 | **Merge** | `human`: the lead marks an approved PR ready and stops. You merge it | `auto`: the lead merges it once every reviewer approved and CI is green |
@@ -220,7 +220,38 @@ PASS speed /: score 91 -> 90, LCP 1.8s -> 1.9s, TBT 40ms -> 50ms
 Report: .ui-check/20261225101530-3fa9c1/report.json
 ```
 
-A page fails when it throws an error that nothing catches, answers with a status of 400 or more, does not load within 30 seconds, is more than one pixel wider than the window, or has an [accessibility problem](#ui-check-accessibility). The report and a screenshot of each failed page are in `.ui-check/` in the folder you ran it in, which git ignores. The first line ends in `with uncommitted changes` when your files differ from the commit. You run it by hand: the pipeline does not call it yet.
+A page fails when it throws an error that nothing catches, answers with a status of 400 or more, does not load within 30 seconds, is more than one pixel wider than the window, or has an [accessibility problem](#ui-check-accessibility). The report and a screenshot of each failed page are in `.ui-check/` in the folder you ran it in, which git ignores. The first line ends in `with uncommitted changes` when your files differ from the commit. You run it by hand, or [the pipeline runs it](#ui-check-pipeline).
+
+<a id="ui-check-pipeline"></a>
+
+**In the pipeline.** With *Visual QA* set to `labelled`, the pipeline runs the same check before the first push, only for the issues that need it, and marks no PR ready while a needed check is missing, failed or out of date. An issue needs it when it has the label `ui-check`, or when a changed file matches the table under `## UI check paths` in `.claude/agent-pipeline.md`.
+
+| Who | What it does |
+|---|---|
+| `plan` | matches the files each brief names against the table and adds `ui-check` on a match, or for a risk the paths cannot show, such as an API change that slows a screen. The plan names those issues. A parent never gets the label |
+| `implement` | asks the gate script after the commit, with the real changes, and runs the check if it is needed. A failure is fixed before the push. The summary goes in the PR body, under `## UI check`. Before every later push it asks again, and checks again only if the old result no longer holds |
+| `drive` | asks the gate script for the verdict on every developer report that names a PR, and again right before it marks the PR ready. If a needed result is missing, failed or out of date, the developer has to run the check again; a second time in a row, the lead stops and asks you |
+| issue templates | nothing: they never set the label |
+
+A result holds until a file that matches the table changes after it. When only the label asks for the check, any change ends it. **A check that cannot run is not a pass:** the developer pushes the branch, opens no PR and reports the reason, and the lead passes it on to you. A lane never uses `--new-commands`, so merge a new or changed command in `.claude/ui-check.json` in a PR of its own first.
+
+To turn it on by hand in a project:
+
+1. In `.claude/agent-pipeline.md`, set *Visual QA* to `labelled` under *Workflow*, and add the table. The rows work like those of the danger zones:
+
+   ```markdown
+   ## UI check paths
+
+   | Name | Paths |
+   |---|---|
+   | `screens` | `src/pages/**`, `src/components/**` |
+   ```
+
+   The table must be there, also when you want only the label to count: then leave the rows out. One that is missing or cannot be read is an error, never "no match".
+2. Add `.claude/ui-check.json`, as below, and try it with `/agent-pipeline:ui-check`.
+3. Create the label: `gh label create ui-check --description "Needs the UI check before its PR is ready"`.
+4. In `.claude/settings.json`, add `Bash(gh pr edit * --body-file *)` and `PowerShell(gh pr edit * --body-file *)` to `permissions.allow`, so that a developer can update the summary without a prompt. Running `/agent-pipeline:adopt` again adds both too.
+5. Merge all of it before you drive an issue: lanes start from the default branch, and the script compares its commands with the copy there.
 
 **The config** is `.claude/ui-check.json`:
 
@@ -355,10 +386,10 @@ sequenceDiagram
     L->>GH: claim n (build), in-progress
     L->>Dev: /agent-pipeline:implement n claim id
     Dev->>GH: push empty branch
-    Dev->>Dev: build + tests
+    Dev->>Dev: build + tests, UI check if needed
     Dev->>GH: draft PR with evidence
     Dev-->>L: five-line report
-    L->>L: danger check on the PR's files
+    L->>L: danger check on the PR's files, UI check verdict
     L->>R: review PR (spec, code, security in parallel)
     alt all approved
         R-->>L: APPROVED
@@ -403,6 +434,9 @@ sequenceDiagram
 | A lane dies mid-work | the branch and claim remain with no session on them; the lead that holds the issue starts `/agent-pipeline:implement <n> resume claim <id>` on that branch. The resumed developer merges the default branch in and, when there is a PR, pushes the result even if nothing else was left to do. A missing lane on an issue it does not hold is not its to restart |
 | The lead's session is cleared or lost | nothing is lost: the stage of every issue is read from GitHub. After `/clear` in the desktop app the lead keeps its claims and resumes with no question. A **new** session, or `/clear` in a plain terminal, does not hold them: it asks once per ticket before it takes over. In a plain terminal, a developer started before that has lost its claim, so the lead gives you `/agent-pipeline:implement <n> resume claim <id>` to go on with |
 | The diff reaches a danger zone the plan did not name | the PR stays a draft and you are asked |
+| A PR touches a screen, but its issue has no `ui-check` label (*Visual QA* `labelled`) | the check runs all the same: the changed files are matched too, by the developer before the push and by the lead before the PR is ready |
+| A review fix comes after a UI check that passed | the check runs again only if the fix changed a file that matches the *UI check paths*, or any file when only the label asks for the check |
+| The UI check cannot run, for example because the app does not start | the developer pushes the branch, opens no PR and says why. The lead labels the issue `needs-info` and shows you the message |
 | A fix for one reviewer breaks something else | only the reviewers that asked for changes run again, and the danger check runs on every push |
 | A reviewer finds a real problem outside the brief | it becomes a follow-up issue, without `ready-for-agent`, for you to promote |
 | The developer thinks a finding is wrong | it says `contests:` in its report, and you decide. The lead never reads the diff to arbitrate |
@@ -433,6 +467,7 @@ sequenceDiagram
 - 🚦 **Permissions.** Routine commands are allowed. A hook approves the plugin's claim, danger check, body check, UI gate and UI check scripts, only as a plain `node` command with the plugin's own path, and the UI check only without `--new-commands`; where hooks are turned off, a lane is asked. Pushing to the default branch, force pushing and `--admin` merges are denied. These rules match the text of a command, so they are not a security boundary: protect the default branch on GitHub too, which `adopt` offers to do.
 - ✅ **Merges.** Yours by default. With *Merge* `auto`, only after every reviewer approved, on green CI, with the method the repository already uses.
 - 🚧 **Danger zones.** A script checks every PR's files against the paths you listed, and an unapproved hit stops the PR as a draft.
+- 🖥️ **UI check.** With *Visual QA* `labelled`, a script reads the result in the PR body and the PR's files, and a needed check that is missing, failed or out of date keeps the PR a draft. The developer writes that result, so the script shows that it is there and still counts, not that the check ran.
 - 🙋 **Plan approval.** In ticket mode nothing is built until you approve the plan; the approval is a label and a comment on the issue.
 - 🧵 **Serialised areas.** Two issues in an area such as migrations never run at once, whichever lead holds them. A claim with an area label the repository does not have is refused.
 - 🗄️ **Schema changes.** Any PR that changes the schema or stored data gets every operation listed on the PR, marked additive or not, before it merges.
