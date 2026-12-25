@@ -10,14 +10,22 @@ const merge = (dir, ...extra) => run('scripts/merge-settings.mjs', [
 const read = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
 
 // Claude Code's documented matching: `*` is any text, and a trailing ` *` also matches no arguments.
+// A rule counts only for its own tool, and PowerShell ignores case.
 // This is a model of it, not Claude Code itself.
-const matches = (rule, command) => {
-  const glob = rule.match(/^Bash\((.*)\)$/s)[1];
+const TOOLS = ['Bash', 'PowerShell'];
+const matches = (tool, rule, command) => {
+  const [, ruleTool, glob] = rule.match(/^(\w+)\((.*)\)$/s);
+  if (ruleTool !== tool) return false;
+  if (tool === 'PowerShell') return globMatches(glob.toLowerCase(), command.toLowerCase());
+  return globMatches(glob, command);
+};
+const globMatches = (glob, command) => {
   const source = glob.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
   return new RegExp(`^${source}$`, 's').test(command) || (glob.endsWith(' *') && glob.slice(0, -2) === command);
 };
-const decide = ({ allow, deny }, command) =>
-  deny.some((r) => matches(r, command)) ? 'deny' : allow.some((r) => matches(r, command)) ? 'allow' : 'ask';
+const decide = (tool, { allow, deny }, command) =>
+  deny.some((r) => matches(tool, r, command)) ? 'deny' : allow.some((r) => matches(tool, r, command)) ? 'allow' : 'ask';
+const inner = (rules, tool) => rules.filter((r) => r.startsWith(`${tool}(`)).map((r) => r.slice(tool.length));
 
 test('merging the template keeps existing settings, drops empty placeholders and can be repeated', (t) => {
   const dir = tempDir(t);
@@ -29,7 +37,53 @@ test('merging the template keeps existing settings, drops empty placeholders and
   assert.ok(merged.permissions.allow.includes('Bash(ls *)'));
   assert.ok(merged.permissions.allow.includes('Bash(npm run build *)'));
   assert.doesNotMatch(JSON.stringify(merged), /<[A-Z_]+>|Bash\( \*\)/);
+  assert.doesNotMatch(JSON.stringify(merged), /PowerShell\((ls| )/);
   assert.match(merge(dir).stdout, /nothing to change/);
+});
+
+test('every rule of the template is merged for Bash and for PowerShell, from Bash rules only', (t) => {
+  const template = fs.readFileSync(path.join(plugin, 'templates/settings.json'), 'utf8');
+  assert.doesNotMatch(template, /PowerShell\(/);
+  const dir = tempDir(t);
+  merge(dir);
+  const { permissions } = read(dir);
+  for (const list of ['allow', 'deny']) {
+    // TEST_COMMAND_PREFIX is empty, so its entry is dropped in both forms.
+    const expected = JSON.parse(template).permissions[list].filter((r) => !r.includes('<TEST_COMMAND_PREFIX>')).map((r) => r.slice('Bash'.length)
+      .replace('<MERGE_METHOD>', '--merge').replace('<DEFAULT_BRANCH>', 'main').replace('<BUILD_COMMAND_PREFIX>', 'npm run build'));
+    for (const tool of TOOLS) assert.deepEqual(inner(permissions[list], tool), expected, `${list} ${tool}`);
+    assert.equal(permissions[list].length, 2 * expected.length);
+  }
+});
+
+test('merging into settings with only the Bash rules adds the PowerShell ones', (t) => {
+  const dir = tempDir(t);
+  merge(dir);
+  const full = read(dir);
+  const bashOnly = structuredClone(full);
+  for (const list of ['allow', 'deny']) bashOnly.permissions[list] = full.permissions[list].filter((r) => r.startsWith('Bash('));
+  bashOnly.permissions.allow.unshift('Bash(ls *)');
+  write(dir, 'settings.json', JSON.stringify(bashOnly));
+  const expected = ['allow', 'deny'].flatMap((list) => full.permissions[list].filter((r) => r.startsWith('PowerShell(')).map((r) => `+ ${list}: ${r}`));
+  assert.ok(expected.length > 0);
+  assert.deepEqual(merge(dir, '--dry-run').stdout.trimEnd().split('\n'), expected);
+  assert.equal(merge(dir).status, 0);
+  const { allow, deny } = read(dir).permissions;
+  assert.deepEqual([...allow].sort(), ['Bash(ls *)', ...full.permissions.allow].sort());
+  assert.deepEqual([...deny].sort(), [...full.permissions.deny].sort());
+  assert.equal(merge(dir).stdout, 'nothing to change\n');
+});
+
+test('merging turns the PowerShell tool off, unless the project has set it', (t) => {
+  const dir = tempDir(t);
+  merge(dir);
+  assert.deepEqual(read(dir).env, { CLAUDE_CODE_USE_POWERSHELL_TOOL: '0' });
+  write(dir, 'settings.json', JSON.stringify({ env: { FOO: 'bar' } }));
+  merge(dir);
+  assert.deepEqual(read(dir).env, { FOO: 'bar', CLAUDE_CODE_USE_POWERSHELL_TOOL: '0' });
+  write(dir, 'settings.json', JSON.stringify({ env: { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1', FOO: 'bar' } }));
+  merge(dir);
+  assert.deepEqual(read(dir).env, { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1', FOO: 'bar' });
 });
 
 const OLD_RULES = ['Bash(node *danger-check.mjs*)', 'Bash(node *claim.mjs*)'];
@@ -71,13 +125,13 @@ test('lanes can push their branch, and nothing that reaches the default branch',
   const { permissions } = read(dir);
   // `:*` at the end of a rule is the old spelling of ` *`, and would refuse every push.
   for (const rule of permissions.deny) assert.doesNotMatch(rule, /:\*\)$/);
-  for (const command of [
+  for (const tool of TOOLS) for (const command of [
     'git push -u origin feat/12-domain-model',
     'git push origin fix/3-main-menu',
     'git push origin docs/4-maintenance',
     'git push origin --delete chore/5-x',
-  ]) assert.equal(decide(permissions, command), 'allow', command);
-  for (const command of [
+  ]) assert.equal(decide(tool, permissions, command), 'allow', `${tool}: ${command}`);
+  for (const tool of TOOLS) for (const command of [
     'git push origin main',
     'git push -u origin main',
     'git push origin HEAD:main',
@@ -95,7 +149,8 @@ test('lanes can push their branch, and nothing that reaches the default branch',
     'git push origin feat/x --force-with-lease',
     'git push origin feat/x -f',
     'gh pr merge 1 --merge --admin',
-  ]) assert.equal(decide(permissions, command), 'deny', command);
+  ]) assert.equal(decide(tool, permissions, command), 'deny', `${tool}: ${command}`);
+  assert.equal(decide('PowerShell', permissions, 'Git Push origin Main'), 'deny');
 });
 
 // hooks/allow-scripts.mjs approves the plugin's own scripts: see allow-scripts.test.mjs.
@@ -103,5 +158,7 @@ test('no rule approves a node command because it names a script of the plugin', 
   const dir = tempDir(t);
   merge(dir);
   const { permissions } = read(dir);
-  for (const command of ['node -e "x" claim.mjs', 'node -e "x" danger-check.mjs']) assert.equal(decide(permissions, command), 'ask', command);
+  for (const tool of TOOLS) for (const command of ['node -e "x" claim.mjs', 'node -e "x" danger-check.mjs']) {
+    assert.equal(decide(tool, permissions, command), 'ask', `${tool}: ${command}`);
+  }
 });

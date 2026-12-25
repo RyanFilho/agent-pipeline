@@ -146,7 +146,8 @@ It inspects the repository, shows what it found, and asks once for anything it h
 
 - **`.claude/agent-pipeline.md`**: the repository, merge method, build and test commands, the [workflow settings](#workflow-settings) (with the deployed app and how to read its live commit, when *Verify after deploy* is on), labels (including the ones every issue must carry, which filed follow-ups get too), areas that must not run in parallel, the [danger zones](#danger-zones), and the project's gates. Every pipeline session reads it.
 - **`.claude/settings.json`**:
-  - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused. The plugin's claim and danger check scripts are not in the list: a hook of the plugin approves them. The two rules that older versions added for them are removed, because they also matched other `node` commands. Update the plugin on every machine before you run `adopt` again, or a teammate on an older version gets prompts for the two scripts
+  - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused. They cover both the Bash and the PowerShell tool. The plugin's claim and danger check scripts are not in the list: a hook of the plugin approves them. The two rules that older versions added for them are removed, because they also matched other `node` commands. Update the plugin on every machine before you run `adopt` again, or a teammate on an older version gets prompts for the two scripts
+  - `CLAUDE_CODE_USE_POWERSHELL_TOOL` set to `0`, unless the project already sets it. It turns the PowerShell tool off where Git Bash is installed, because the pipeline's commands are written for Bash
   - the plugin's marketplace, and the plugin enabled; each teammate still [installs it](#install) once
 - **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on. An existing label with the same role is renamed, so its issues keep it.
 - **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. They label issues `ready-for-agent`, except in a public repository, where that label is left out. If a private repository becomes public, run `adopt` again. An optional *Human check* template files `ready-for-human` issues.
@@ -294,6 +295,7 @@ sequenceDiagram
 
 - A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in.
 - **The Claude desktop app** for the automatic part: `/agent-pipeline:drive` starts the plan and implement lanes with the app's session tools. In a plain terminal, the lead tells you what to run: `/agent-pipeline:plan <n>` with you in the session, then `/agent-pipeline:implement <n>` in a session per issue, each in its own git worktree.
+- On Windows, Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads/win): the pipeline's commands are written for Bash.
 - Node.js, for the plugin's hooks (the commit guard, and the approval of its claim and danger check scripts) and its scripts.
 - Every pipeline session must use the same permission mode, or messages between sessions are not delivered.
 - Run `drive` at high effort: a session cannot start a lane above its own effort.
