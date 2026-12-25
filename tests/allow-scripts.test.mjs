@@ -11,6 +11,7 @@ const claim = `${root}/scripts/claim.mjs`;
 const danger = `${root}/scripts/danger-check.mjs`;
 const body = `${root}/scripts/body-check.mjs`;
 const gate = `${root}/scripts/ui-gate.mjs`;
+const uiCheck = `${root}/scripts/ui-check.mjs`;
 
 const send = (input, pluginRoot = plugin) =>
   run('hooks/allow-scripts.mjs', [], { input, env: { ...process.env, CLAUDE_PLUGIN_ROOT: pluginRoot } });
@@ -44,6 +45,17 @@ for (const tool of TOOLS) {
       [gate, 'verdict --pr 8 --issue 7'],
     ]) for (const quote of ['"', "'", '']) approves(`node ${quote}${script}${quote} ${args}`, tool);
     approves(` \tnode  "${claim}"\tshow 'a $b; c' `, tool);
+  });
+
+  test(`${tool}: approves ui-check.mjs only without arguments`, () => {
+    for (const quote of ['"', "'", '']) {
+      const plain = `node ${quote}${uiCheck}${quote}`;
+      approves(`${plain} \t`, tool);
+      ignores(`${plain} --new-commands`, tool);
+    }
+    for (const option of ['"--new-commands"', "'--new-commands'", '--new"-commands"', "--new'-commands'", '--new\\-commands',
+      '--new-*', '--new-command?', '--new-command[s]', '--new-{commands,x}', '$X', '""', 'x', 'x --new-commands']) ignores(`node "${uiCheck}" ${option}`, tool);
+    ignores(`node "${root}/scripts/ui-check/app.mjs"`, tool);
   });
 
   test(`${tool}: approves the ways Windows writes the path`, { skip: !windows }, () => {
