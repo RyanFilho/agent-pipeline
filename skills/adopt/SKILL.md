@@ -99,7 +99,7 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
    - Never delete a label.
 4. **Issue templates.** If `.github/ISSUE_TEMPLATE/` is empty or missing, copy `${CLAUDE_PLUGIN_ROOT}/templates/ISSUE_TEMPLATE/*.yml`. If templates exist, add only the missing sections (*Acceptance criteria*, *Where in the code*, *Out of scope*, *Verify*), and keep the rest. Then:
    - **`ready-for-agent`, private or internal repository:** the copies keep it in their `labels:`, and templates that already exist get it added.
-   - **`ready-for-agent`, public repository:** remove it from the `labels:` of every template, copied or already there, and keep the other labels. If templates that were already there had it, anyone may have filed issues that carry it. List those, with their authors, and ask the user which ones lose the label. Remove it from no issue unasked:
+   - **`ready-for-agent`, public repository:** remove it from the `labels:` of every template, copied or already there, and keep the other labels. If templates that were already there had it, anyone may have filed issues that carry it. List those with the command below. If it returns as many issues as its `--limit`, tell the user that there may be more, and run it again with a larger `--limit` until it returns fewer. Only then show the issues, with their authors, and ask the user which ones lose the label. Remove it from no issue unasked:
 
      ```bash
      gh issue list --label ready-for-agent --state open --limit 200 --json number,title,author
@@ -155,6 +155,9 @@ Tell the user, in a few lines:
 - `/agent-pipeline:drive` with no argument, to build every issue already labelled `ready-for-agent`, or with words that pick some of them: `/agent-pipeline:drive only the bugs, P1 first`
 - `/agent-pipeline:plan <idea>` to plan in conversation instead, or `/agent-pipeline:plan <n> <n>` to make existing issues ready
 - for a public repository: new issues wait until a maintainer adds `ready-for-agent` or runs `/agent-pipeline:plan <n>`
+- for a public repository whose existing templates had `ready-for-agent`: until the PR is merged, the old templates still add the label to new issues. Come back to this session after the merge, to go through the issues filed in the meantime. Without this session, list every open issue that carries the label by hand, with a larger `--limit` if it returns 200: `gh issue list --label ready-for-agent --state open --limit 200 --json number,title,author`
 - when *Verify after deploy* is `on`: `/agent-pipeline:verify` after each deploy, by hand or as a scheduled task, to close the issues waiting on one
 
-Once the PR is merged, remove the worktree: `ExitWorktree` with remove, or `git worktree remove <path>` if you used `git worktree add`. Removal can fail and leave the folder behind with a stale `.git` file while git no longer lists the worktree. If it does, tell the user and, with their go-ahead, delete that folder, then run `git worktree prune` and `git branch -D chore/adopt-agent-pipeline`.
+Once the PR is merged, and before you remove the worktree, list the issues that carry `ready-for-agent` again, but only for a public repository whose existing templates had the label: issues filed before the merge may have got it. Run the same command as in step 3, item 4, with the same rule for its `--limit`. Show only the issues the user has not already decided on there, with their authors, and ask which ones lose the label. If there are none, say so in one line. Again, remove it from no issue unasked.
+
+Then remove the worktree: `ExitWorktree` with remove, or `git worktree remove <path>` if you used `git worktree add`. Removal can fail and leave the folder behind with a stale `.git` file while git no longer lists the worktree. If it does, tell the user and, with their go-ahead, delete that folder, then run `git worktree prune` and `git branch -D chore/adopt-agent-pipeline`.
