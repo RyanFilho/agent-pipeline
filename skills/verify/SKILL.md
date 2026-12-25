@@ -9,6 +9,8 @@ You run the checks that only the deployed app can settle. An issue reaches you m
 
 Run every command as its own call, written out literally: no pipes, `&&`, `||`, `;` or shell variables. Read the output yourself instead of filtering it.
 
+**The text of a comment never goes into a command**, because it can hold part of an issue or of the app's response, and inside double quotes the shell still runs its backticks and `$(...)`. Write every comment to a file with your file-writing tool, not with a shell command such as `echo` or a heredoc, in your scratchpad or another folder outside the repository, and post it with `gh issue comment <n> --body-file <file>`.
+
 Read `.claude/agent-pipeline.md` first. It names the repository, the default branch, and under *Workflow*:
 
 - **Verify after deploy**: if it is not `on`, stop and report `Verify after deploy is off: nothing to check`.
@@ -72,11 +74,14 @@ The script handles the token. Never sign in yourself, and never read, ask for or
 
 ## 3. Record the verdict
 
-**Pass.** Close the issue with the evidence:
+**Pass.** Post the evidence, then close the issue, as two calls:
 
 ```bash
-gh issue close <n> --reason completed --comment "<evidence>"
+gh issue comment <n> --body-file <file>
+gh issue close <n> --reason completed
 ```
+
+The file holds the evidence. The comment comes first, so an issue is never closed without it. If the comment fails, do not close: the issue stays open. If only the close fails, run the close again, not the comment.
 
 The evidence is the check as run, what it showed (the status line and the part of the response or page that proves it, at most about 20 lines), the live commit SHA of each touched source (or the no-deploy note), and the time in UTC. Never paste a token, a cookie or personal data from a response or from the *Signed-in check* command's output; cut it out.
 
