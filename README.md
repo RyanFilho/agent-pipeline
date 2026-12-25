@@ -174,7 +174,7 @@ With *Verify after deploy* `on`, three more lines tell `/agent-pipeline:verify` 
 
 | Setting | Example | Meaning |
 |---|---|---|
-| **Deployed app** | `https://app.example.com` | the base URL the checks run against |
+| **Deployed app** | `https://app.example.com` | the base URL the checks run against. A trailing `/` makes no difference |
 | **Deployed version** | `workflow deploy.yml`, `workflow backend.yml, frontend.yml`, or `command curl -s https://app.example.com/version` | how to tell which commit is live. `workflow` lists every deploy workflow; each is live at its latest successful run on the default branch. `command` is a read-only command that prints the live commit SHA, such as a `/version` route that serves the build's SHA |
 | **Signed-in check** (optional) | `command bash scripts/signed-in-get.sh` | how to check a route that needs a sign-in. The command is a script your project writes and owns: it takes one route, signs in with your test account, sends one `GET` to that route on the deployed app, and prints the status and the body, never the token. It needs an allow rule in your `.claude/settings.json`, such as `Bash(bash scripts/signed-in-get.sh *)`, and the same as `PowerShell(...)`. By setting it, you accept whatever the sign-in itself changes, such as resetting a demo account. On Windows, make it a `bash` script: Git Bash turns a route passed straight to `node` or `python` into a file path |
 
