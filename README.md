@@ -97,6 +97,8 @@ When you run `/agent-pipeline:adopt` again in a project, it points out a project
 
 Run `drive` on the same ticket again at any time: it reads where the ticket stands from GitHub and carries on from there. From a new session, it first asks whether to take the ticket over from the old one. For part of the backlog, repeat the same words: GitHub does not hold them.
 
+Where the app lets a session rename itself, the lead names its session `Agent Pipeline Driver: backlog`, or `Agent Pipeline Driver: #12, #15` with the issues it drives, and asks before it replaces a title you set.
+
 A number of slots holds for that run only, and you can change it in a later message. GitHub does not hold it either, so give it again after `/clear`. To change it for the project, use the setting [*Slots*](#workflow-settings). More slots means more sessions at once, and so more token use.
 
 Issues filed from the templates are `ready-for-agent` straight away, so backlog mode builds them without a plan step. The developer checks each brief before building, and one that is not ready goes back through the plan lane. In a public repository they are not: anyone can open an issue there, and GitHub applies a template's labels whoever the author is, so `adopt` leaves the label out. A maintainer adds `ready-for-agent` to the issues an agent may build, or runs `/agent-pipeline:plan <n>` on them. To plan in conversation instead of through a lane, run `/agent-pipeline:plan <idea>`, or `/agent-pipeline:plan 12 15 18` to make existing issues ready.
@@ -252,6 +254,7 @@ sequenceDiagram
 | You pass several issue numbers | it drives exactly those, each through its own plan and approval, with no more in flight than the lead has slots, and shows the plans in one message |
 | Your words describe existing issues (`for every ready ticket without blockers`) | they narrow or order the `ready-for-agent` issues. They never add an issue, lift a limit or file a ticket, except that a number of slots (`6 slots`) sets how many lanes run at once. The lead says which issues it understood and carries on; if none match, it stops |
 | Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
+| You gave the lead's session a title of your own | the lead keeps it, offers its own title in one line, and carries on without waiting. It renames the session only if you say yes |
 | The plan needs several issues | the ticket becomes the parent, which never carries `ready-for-agent`, and the lead drives its sub-issues under the same limits as the backlog |
 | You plan a new idea with `/agent-pipeline:plan <idea>` by hand, and it becomes several issues | the children carry `plan-approved`, because you approved the table, so driving the parent does not ask again. Those that are not ready, or whose spec is not merged yet, also carry `needs-info` and are not started |
 | You split an issue with `/agent-pipeline:plan <n>` by hand | the original stays open as the parent and loses `ready-for-agent`. Its children carry `plan-approved`, because you approved the table, so driving the parent does not ask again |

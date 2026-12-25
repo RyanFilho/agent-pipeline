@@ -193,6 +193,8 @@ Words **select** when they say which issues to take, and in what order. They are
 | `let users filter tickets by label` | an idea: file it, although it mentions tickets |
 | `blocked tickets` | unclear: it names a state, but not what to do, and a blocked issue is never started. Ask |
 
+As soon as you know the mode and the issue numbers, [name this session](#name-this-session), then go on.
+
 ### Backlog mode
 
 The work set is every open issue labelled `ready-for-agent`. Nothing is planned and no plan is approved: these issues were filed as ready, and the developer's preflight checks each brief. One call reads them with their blockers, again on every pass:
@@ -219,6 +221,31 @@ The work set is exactly the issues given, each replaced by its open sub-issues o
 ### Ticket mode, after filing it
 
 For a key or link from another tracker, read the ticket with a connector this session has, or ask the user to paste it. Then file an issue whose body is the ticket or idea as given, and say its number, which is what resumes it later: `gh issue create --title "<title>" --body-file <file>`. The plan lane adds the labels.
+
+## Name this session
+
+The title tells the user which of their sessions is the lead, and what it drives. This applies only where the session has a tool to rename itself; without one, skip it and say nothing.
+
+| Mode | Title |
+|---|---|
+| Backlog mode, narrowed or not | `Agent Pipeline Driver: backlog` |
+| Ticket mode | `Agent Pipeline Driver: #12, #15`, with the issues of this run in the order the user gave them |
+
+For an idea or another tracker's ticket, the issue is the one you filed. Name a parent by its own number, not by its sub-issues.
+
+**Do it once each time the user runs this command**, as soon as the mode and the issue numbers are known: after the answer to an unclear request, and after an idea is filed. Do not do it again on every pass. If the user runs the command again with other issues, the session gets the new title.
+
+**Read this session's own details first**, to see whose title you would replace. In the desktop app, `get_session` with `self` returns a `label` that says where the title came from, such as `(auto-generated title)` or `(title set by an agent)`. Take the first row that fits:
+
+| The current title | What you do |
+|---|---|
+| is already the right one | Nothing |
+| was made by the app or set by an agent | Rename the session |
+| was set by the user, or you cannot tell | Keep it, offer the new title in one line, and rename only on a yes |
+
+- **Never replace a title the user set without their yes.** The rename tool may ask them itself, but not in every permission mode, so do not rely on it.
+- **The offer does not hold up the work.** It is not a [stop](#when-you-stop): go on without waiting for the answer, and do not offer again in this conversation.
+- **If the rename fails or is declined**, carry on, and do not try again.
 
 ## The stage of an issue
 
