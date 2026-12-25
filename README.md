@@ -55,7 +55,7 @@ Then start a new session: a running one keeps the old instructions.
 
 **Every merge on `main` is a release.** There are no version numbers or release channels: whatever is on `main` reaches you at your next update. That is when you run the two commands above, or in the background if you turn on auto-update for the marketplace in `/plugin`. Auto-update is off unless you turn it on.
 
-To see what changed, run `claude plugin list`: the version it shows is the installed commit. Then open `https://github.com/RyanFilho/agent-pipeline/compare/<commit>...main`, which lists what came after it.
+To see what changed, run `claude plugin list`: the version it shows is the installed commit. If it shows several `agent-pipeline@agent-pipeline` entries, use the version of the one with `Scope: user`, the install that the update command above updates. The others belong to single projects: if there is no `Scope: user` entry, or your project runs another version, see [If a project still runs an old version](#if-a-project-still-runs-an-old-version). Then open `https://github.com/RyanFilho/agent-pipeline/compare/<commit>...main`, which lists what came after it.
 
 After an update, run `/agent-pipeline:adopt` again in a project to bring its settings and permissions up to date. Update the plugin on every machine first: a teammate on an older version can lose an approval that the new version gives in another way.
 
