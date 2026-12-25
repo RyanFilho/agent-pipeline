@@ -11,12 +11,14 @@ const fake = pathToFileURL(path.join(plugin, 'tests/fake-gh.mjs')).href;
 const AREA = 'area: db';
 
 // A small GitHub. `issues` maps a number to { state, labels, assignees, parent, comments: [[login, body]] },
-// and comment ids go up in the order given.
+// and comment ids go up in the order given. The repository has the labels its issues carry, and
+// those in `extra.labels`. `lookups` records the labels a script asked for by name.
 const github = (t, issues, extra = {}) => {
   const file = path.join(tempDir(t), 'github.json');
   const state = {
     me: 'ann', permissions: { ann: 'admin', bob: 'write', eve: 'read' },
-    issues: {}, comments: {}, parents: {}, nextId: 100, calls: 0, writes: 0, ...extra,
+    issues: {}, comments: {}, parents: {}, nextId: 100, calls: 0, writes: 0, lookups: [], ...extra,
+    labels: [...Object.values(issues).flatMap((issue) => issue.labels ?? []), ...(extra.labels ?? [])],
   };
   for (const [n, issue] of Object.entries(issues)) {
     state.issues[n] = {
@@ -152,7 +154,7 @@ test('--serial: an earlier build in the area wins, whoever has it, and a plan cl
   const hub = github(t, {
     1: { labels: [AREA], comments: [['ann', 'Claim: a (plan)']] },
     2: { labels: [AREA, 'in-progress'], comments: [['ann', 'Claim: a (build)']] },
-  });
+  }, { labels: ['area: other'] });
   const args = ['take', '1', '--build', '--serial', 'area: other', '--serial', AREA, '--by', 'a'];
   says(hub.claim(args), `HELD #1 by ann (a) since t101 | last activity u2 | area "${AREA}" on #2`);
   assert.deepEqual(hub.active(1), ['a plan']);
@@ -186,6 +188,35 @@ test('--serial: in-progress by hand stops a new claim, not one that is already t
   says(hub.claim(['release', '3', '--by', 'a']), 'RELEASED #3');
   says(hub.claim(['take', '1', '--build', '--serial', AREA, '--by', 'c']), `HELD #1 by bob | last activity u2 | area "${AREA}" on #2`);
   assert.deepEqual(hub.active(1), []);
+});
+
+test('--serial: a label the repository does not have is an error, not a free area', (t) => {
+  const hub = github(t, {
+    1: { labels: [AREA] },
+    2: { comments: [['bob', 'Claim: b (plan)']] },
+    3: { comments: [['ann', 'Claim: a (build)']] },
+  });
+  for (const args of [
+    ['1', '--serial', 'area: dbb'],
+    ['1', '--serial', AREA, '--serial', 'area: dbb'],
+    ['2', '--takeover', '--serial', 'area: dbb'],
+    ['3', '--serial', 'area: dbb'],
+  ]) {
+    refuses(hub.claim(['take', ...args, '--build', '--by', 'a']), /^claim: label "area: dbb" does not exist in this repository\n$/);
+  }
+  assert.equal(hub.read().writes, 0);
+});
+
+test('--serial: a label that exists but no issue carries is a free area', (t) => {
+  const hub = github(t, { 1: {} }, { labels: ['area: a/b'] });
+  says(hub.claim(['take', '1', '--build', '--serial', 'area: a/b', '--by', 'a']), 'MINE #1 a (build)');
+  assert.deepEqual(hub.read().lookups, ['area: a/b']);
+});
+
+test('take without --serial looks up no label', (t) => {
+  const hub = github(t, { 1: { labels: [AREA] } });
+  says(hub.claim(['take', '1', '--build', '--by', 'a']), 'MINE #1 a (build)');
+  assert.deepEqual(hub.read().lookups, []);
 });
 
 test('--takeover releases the others by name and removes their assignment', (t) => {

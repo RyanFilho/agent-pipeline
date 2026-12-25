@@ -21,6 +21,12 @@ const answer = (state, args) => {
   const route = url.pathname.replace('/repos/o/r/', '');
   const person = route.match(/^collaborators\/(.+)\/permission$/);
   if (person) return JSON.stringify({ permission: state.permissions[decodeURIComponent(person[1])] ?? 'read' });
+  const label = route.match(/^labels\/([^/]+)$/);
+  if (label) {
+    const name = decodeURIComponent(label[1]);
+    state.lookups.push(name);
+    return state.labels.includes(name) ? JSON.stringify({ name }) : refuse('Not Found (HTTP 404)');
+  }
   const issues = Object.values(state.issues);
   if (route === 'issues') {
     return rows(issues.filter((issue) => issue.state === url.searchParams.get('state')
