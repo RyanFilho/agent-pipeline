@@ -7,6 +7,8 @@ import { plugin, run, tempDir, write } from './helpers.mjs';
 const merge = (dir, ...extra) => run('scripts/merge-settings.mjs', [
   '--template', path.join(plugin, 'templates/settings.json'), '--target', path.join(dir, 'settings.json'),
   '--set', 'MERGE_METHOD=--merge', '--set', 'DEFAULT_BRANCH=main', '--set', 'BUILD_COMMAND_PREFIX=npm run build', '--set', 'TEST_COMMAND_PREFIX=', ...extra]);
+const uncovered = (command) => `! deny: Bash(${command}) has no PowerShell form: PowerShell(${command})`;
+const named = ({ stdout }) => stdout.split('\n').filter((l) => l.startsWith('!'));
 const read = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
 
 // Claude Code's documented matching: `*` is any text, and a trailing ` *` also matches no arguments.
@@ -101,7 +103,59 @@ test('merging removes the two old rules for the scripts, and nothing else', (t) 
   assert.deepEqual(allow.slice(0, 3), ['Bash(ls *)', 'Bash(node x.js)', 'Bash(cat *)']);
   for (const rule of OLD_RULES) assert.ok(!allow.includes(rule), rule);
   assert.deepEqual(deny.slice(0, 2), ['Bash(node *claim.mjs*)', 'Bash(rm *)']);
-  assert.equal(merge(dir).stdout, 'nothing to change\n');
+  assert.equal(merge(dir).stdout, `nothing to change\n${uncovered('node *claim.mjs*')}\n${uncovered('rm *')}\n`);
+});
+
+test('a Bash deny rule of the project without a PowerShell form is named, and not added', (t) => {
+  const dir = tempDir(t);
+  const line = '! deny: Bash(terraform destroy *) has no PowerShell form: PowerShell(terraform destroy *)';
+  write(dir, 'settings.json', JSON.stringify({ permissions: { deny: ['Bash(terraform destroy *)'] } }));
+  const dry = merge(dir, '--dry-run');
+  assert.equal(dry.status, 0);
+  assert.deepEqual(named(dry), [line]);
+  assert.equal(dry.stdout.trimEnd().split('\n').at(-1), line);
+  const real = merge(dir);
+  assert.equal(real.status, 0);
+  assert.deepEqual(named(real), [line]);
+  const [last, end] = real.stdout.trimEnd().split('\n').slice(-2);
+  assert.equal(last, line);
+  assert.match(end, /^updated /);
+  assert.ok(!read(dir).permissions.deny.includes('PowerShell(terraform destroy *)'));
+
+  const file = path.join(dir, 'settings.json');
+  // Other formatting than the script writes, so that a rewrite would show.
+  const before = JSON.stringify(read(dir));
+  write(dir, 'settings.json', before);
+  const again = merge(dir);
+  assert.equal(again.status, 0);
+  assert.equal(again.stdout, `nothing to change\n${line}\n`);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('a deny rule that ends in :* is named with the form that ends in a space and *', (t) => {
+  const dir = tempDir(t);
+  write(dir, 'settings.json', JSON.stringify({ permissions: { deny: ['Bash(terraform destroy:*)'] } }));
+  assert.deepEqual(named(merge(dir, '--dry-run')), ['! deny: Bash(terraform destroy:*) has no PowerShell form: PowerShell(terraform destroy *)']);
+});
+
+test('no rule is named when PowerShell has it, or when it is not a deny rule of the project', (t) => {
+  const dir = tempDir(t);
+  for (const permissions of [
+    {},
+    { deny: ['Bash(terraform destroy *)', 'PowerShell(terraform destroy *)'] },
+    { deny: ['Bash(terraform destroy *)', 'PowerShell(Terraform Destroy *)'] },
+    { deny: ['Bash(terraform destroy:*)', 'PowerShell(terraform destroy *)'] },
+    { deny: ['Bash(terraform destroy *)', 'PowerShell(terraform destroy:*)'] },
+    { deny: ['Bash(terraform destroy *)', 'PowerShell'] },
+    { deny: ['Bash(terraform destroy *)', 'PowerShell(*)'] },
+    { allow: ['Bash(ls *)'], ask: ['Bash(rm *)'] },
+    { deny: ['Bash', 'Read(.env)'] },
+  ]) {
+    write(dir, 'settings.json', JSON.stringify({ permissions }));
+    const result = merge(dir, '--dry-run');
+    assert.equal(result.status, 0);
+    assert.deepEqual(named(result), [], JSON.stringify(permissions));
+  }
 });
 
 test('the two old rules are removed when they are the only ones', (t) => {

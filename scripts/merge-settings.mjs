@@ -5,7 +5,9 @@
 // permission rule. A placeholder set to an empty value drops every permission entry that uses it.
 //
 // The template holds only Bash(...) rules, which do not cover Claude Code's PowerShell tool. For each
-// one, this script adds the same rule as PowerShell(...) too. The project's own rules get no copy.
+// one, this script adds the same rule as PowerShell(...) too. The project's own rules get no copy:
+// it names the project's own Bash deny rules without a PowerShell form, on lines that start with
+// `!`, and does not add one.
 //
 //   node merge-settings.mjs --template <settings.json> --target <.claude/settings.json>
 //        --set MERGE_METHOD=--merge --set DEFAULT_BRANCH=main
@@ -60,7 +62,19 @@ const RETIRED = {
   allow: ['Bash(node *danger-check.mjs*)', 'Bash(node *claim.mjs*)'],
 };
 
-const bothTools = (rule) => (rule.startsWith('Bash(') ? [rule, rule.replace('Bash(', 'PowerShell(')] : [rule]);
+const powerShellForm = (rule) => rule.replace('Bash(', 'PowerShell(');
+const bothTools = (rule) => (rule.startsWith('Bash(') ? [rule, powerShellForm(rule)] : [rule]);
+
+// The Bash deny rules that no PowerShell rule repeats, each with the rule that would. A trailing
+// `:*` is the old spelling of ` *`, documented for Bash only. PowerShell rules ignore case.
+const withoutPowerShell = (deny) => {
+  const spaced = (rule) => rule.replace(/:\*\)$/, ' *)');
+  const have = new Set(deny.filter((r) => /^PowerShell\(/.test(r)).map((r) => spaced(r).toLowerCase()));
+  if (deny.includes('PowerShell') || deny.includes('PowerShell(*)')) return [];
+  return deny.filter((r) => /^Bash\(/.test(r))
+    .map((rule) => ({ rule, form: spaced(powerShellForm(rule)) }))
+    .filter(({ form }) => !have.has(form.toLowerCase()));
+};
 
 const added = [];
 const removed = [];
@@ -101,6 +115,9 @@ for (const list of ['allow', 'deny']) {
 
 const changes = [...removed.map((r) => `- ${r}`), ...added.map((a) => `+ ${a}`)];
 console.log(changes.length ? changes.join('\n') : 'nothing to change');
+for (const { rule, form } of withoutPowerShell(target.permissions.deny ?? [])) {
+  console.log(`! deny: ${rule} has no PowerShell form: ${form}`);
+}
 if (dryRun || changes.length === 0) process.exit(0);
 fs.mkdirSync(path.dirname(targetPath), { recursive: true });
 fs.writeFileSync(targetPath, JSON.stringify(target, null, 2) + '\n', 'utf8');
