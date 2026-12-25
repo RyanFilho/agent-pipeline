@@ -17,6 +17,8 @@ Read `.claude/agent-pipeline.md` first: it holds the repository, labels, Workflo
 
 Run every command as its own call, written out literally: no pipes, `&&`, `||` or shell variables. Where a command says `${CLAUDE_PLUGIN_ROOT}`, write out the plugin's absolute path.
 
+**Text you did not write never goes into a command.** That is any wording from a report, an issue, a PR, another tracker or the user: inside double quotes the shell still runs its backticks and `$(...)`. Write it to a file with your file-writing tool, not with a shell command such as `echo` or a heredoc, and pass that file with `--body-file <file>`. Put the file in your scratchpad, or in another folder outside the repository, because you run in the user's checkout. `--title` takes no file, so write each title in your own words, without a backtick, `$`, `"` or `\`.
+
 ## When you stop
 
 Stop and ask the user only for these, batched into one message, each with the answer you recommend:
@@ -338,8 +340,10 @@ When it reports:
 - `PLAN BLOCKED #<n> | <reason>`: post a comment whose first line is `Plan blocked: <reason>`, [release](#claims) the issue, label it `needs-info`, and tell the user. The [stage table](#the-stage-of-an-issue) reads that line, so write it exactly so. The ticket then [waits](#a-blocked-plan-waits).
 
   ```bash
-  gh issue comment <n> --body "Plan blocked: <reason>"
+  gh issue comment <n> --body-file <file>
   ```
+
+  The file holds `Plan blocked: <reason>` as its first line.
 
 ## 2. Approval
 
@@ -431,7 +435,7 @@ gh issue view <n> --json blockedBy
 
 2. [Release](#claims) the issue, which removes `in-progress` and the assignee.
 3. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
-4. Comment the reason: `gh issue comment <n> --body "Waits on #<blocker>: <reason>"`.
+4. Comment the reason with `gh issue comment <n> --body-file <file>`. The file holds `Waits on #<blocker>: <reason>`.
 
 *Choose* drops the issue while the blocker [counts](#3-implement), and the next pass after that can start it. If the report names several such issues, link each one.
 
