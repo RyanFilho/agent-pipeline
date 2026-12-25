@@ -136,7 +136,7 @@ For a key or link from another tracker, read the ticket with a connector this se
 First [archive the lanes that are finished](#6-archive-finished-lanes) and take [one look at the default branch](#one-look-at-the-default-branch). Then read each issue in the work set, and take the first row that matches:
 
 ```bash
-gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences,blockedBy,subIssues
+gh issue view <n> --json number,title,state,stateReason,labels,assignees,body,closedByPullRequestsReferences,blockedBy,subIssues
 gh pr list --state open --limit 200 --json number,headRefName,body,isDraft,author,isCrossRepository
 git ls-remote --heads origin
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
@@ -153,7 +153,8 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | `needs-approval` | [Approval](#2-approval) if no PR names it, the [danger stop](#the-danger-check) if one does. Ask again |
 | `blocked`, `deferred` or `ready-for-human` | Not an agent's. Say why and leave it |
 | `needs-info`, and the newest comment starts with `Plan blocked: `, not counting claim comments | [A blocked plan waits](#a-blocked-plan-waits): a stop. Ask again, and start nothing |
-| sub-issues: `subIssues` has nodes | A parent: drive the children whose `state` is `OPEN`. When none is open, close it with a comment listing their PRs |
+| a sub-issue whose `state` is `OPEN` | A parent: drive those children |
+| sub-issues, none `OPEN`, and it is [a finished parent](#blockers-and-sub-issues) | Close it with a comment listing the children's PRs |
 | open PR, not a draft | [Finish](#5-finish) |
 | open PR, a draft | [Review](#4-review) |
 | a branch, no PR | [Implement](#3-implement), in flight or stale |
@@ -165,6 +166,14 @@ A sub-issue is planned with its parent, never by itself: if one lacks `plan-appr
 ### Blockers and sub-issues
 
 `blockedBy` and `subIssues` list issues under `nodes`, each with its `number` and `state`. **Only the nodes whose `state` is `OPEN` count.** Closed ones stay in the list, so never go by `totalCount`.
+
+**A finished parent** has sub-issues and none is open, but so has a ticket whose children the plan dropped, and closing that one would lose its work. It is finished only when all three hold:
+
+- it carries neither `plan-approved` nor `ready-for-agent`: those mark an issue that is itself a brief, and a parent never has them
+- its own `stateReason` is not `REOPENED`: somebody who reopened it wants more done
+- at least one child was built: `gh issue view <child> --json stateReason` reads `COMPLETED`, not `NOT_PLANNED`
+
+Otherwise the row does not match: go on down the table.
 
 **Older `gh`.** Both fields and `--add-blocked-by` need GitHub CLI 2.94 or later. If `gh` rejects one as unknown, run the command again without it and use these instead:
 

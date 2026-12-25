@@ -109,7 +109,7 @@ Then, for each number you hold:
 6. If it is too big, split it. `<n>` stays open as the parent, so never close it:
    - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `ready-for-agent` yet.
    - Add `--label plan-approved` to every child: the user has just approved the table, and `/agent-pipeline:drive <n>` would otherwise ask for the same approval again.
-   - Remove `ready-for-agent` from `<n>`, and `needs-info` and `blocked` if present: the children are what gets built.
+   - Remove `ready-for-agent` from `<n>`, and `plan-approved`, `needs-info` and `blocked` if present: the children are what gets built, and `drive` takes an issue with either of the first two for a brief, not a parent.
    - Release the claim, and only then label the children `ready-for-agent` or `needs-info`, as in step 4: your claim on the parent holds them too. If the release does not answer `RELEASED`, do not add `ready-for-agent`, and tell the user what it said.
 
 ## Lane mode
