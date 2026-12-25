@@ -207,6 +207,17 @@ test('lanes can push their branch, and nothing that reaches the default branch',
   assert.equal(decide('PowerShell', permissions, 'Git Push origin Main'), 'deny');
 });
 
+test('the lead can read when `blocked` was set, and only read', (t) => {
+  const dir = tempDir(t);
+  merge(dir);
+  const { permissions } = read(dir);
+  const command = `gh api repos/RyanFilho/agent-pipeline/issues/82/events --paginate --jq '.[] | select(.label.name == "blocked") | {event, created_at}'`;
+  for (const tool of TOOLS) {
+    assert.equal(decide(tool, permissions, command), 'allow', tool);
+    assert.equal(decide(tool, permissions, `${command} -X POST`), 'ask', tool);
+  }
+});
+
 // hooks/allow-scripts.mjs approves the plugin's own scripts: see allow-scripts.test.mjs.
 test('no rule approves a node command because it names a script of the plugin', (t) => {
   const dir = tempDir(t);

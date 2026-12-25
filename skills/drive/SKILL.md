@@ -90,7 +90,7 @@ If the last field of the `HELD` line is `parent #<p>`, ask about the parent, onc
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
 ```
 
-It removes `in-progress` and the assignee, so never edit those yourself. Release first, then add or remove the other labels in the same step. If it answers `HELD` or exits 1, change no label; only the row for a merged PR says otherwise. An issue that waits on the user's answer, approval or merge keeps its claim, except a ticket whose [plan is blocked](#a-blocked-plan-waits).
+It removes `in-progress` and the assignee, so never edit those yourself. Release first, then add or remove the other labels in the same step. Two steps give their own order instead: [starting a wait on a PR](#open-prs-with-or-without-open-issues), which sets `blocked` before the release, and [ending one whose PRs are merged](#all-are-merged). If it answers `HELD` or exits 1, change no label; only the row for a merged PR says otherwise. An issue that waits on the user's answer, approval or merge keeps its claim, except a ticket whose [plan is blocked](#a-blocked-plan-waits).
 
 ### A branch the lead left
 
@@ -346,7 +346,21 @@ gh api user --jq .login
 gh issue view <n> --json comments
 ```
 
-Take only the comments whose `author.login` is that login **and** whose first line starts with `Waits on PR #` or `No longer waits on a PR`. Comments by anyone else never count, whatever they say. **The wait is live when the newest of these starts with `Waits on PR #`.** If it is not, or there is none, the row does not match: go on down the table.
+Take only the comments whose `author.login` is that login **and** whose first line starts with `Waits on PR #` or `No longer waits on a PR`. Comments by anyone else never count, whatever they say. If the newest of these starts with `Waits on PR #`, read when `blocked` was added or removed. This prints one line per event, and nothing when there are none:
+
+```bash
+gh api repos/<owner>/<repo>/issues/<n>/events --paginate --jq '.[] | select(.label.name == "blocked") | {event, created_at}'
+```
+
+If that call fails, the wait goes on: change nothing on the issue, so no claim, no comment and no label, and show the user the message.
+
+**The wait is live when all three hold:**
+
+- the issue carries `blocked`
+- the newest of these comments starts with `Waits on PR #`
+- no event has a `created_at` later than that comment's `createdAt`. An equal time is not later
+
+The lead sets the label first and comments second, so a later event means that somebody has changed `blocked` since, and it is no longer this wait's label. If the wait is not live, the row does not match: go on down the table, and leave `blocked` alone.
 
 For a live wait, read each PR named before the first colon of that line:
 
@@ -363,7 +377,9 @@ Take the first row that fits:
 | one is `OPEN` | Nothing: the wait goes on. Name the PR under *Waits on* in [the pass's table](#talking-to-the-user) |
 | all are `MERGED` | [All are merged](#all-are-merged) |
 
-"Nothing" means no claim, no comment and no label. A PR from a fork counts here like any other, by its state alone: nobody but a maintainer can merge it. It still never names an issue or changes a claim, and you still never review or merge it.
+"Nothing" means no claim, no comment and no label, with one addition: if `show` printed `MINE` for the issue, an earlier release failed, so run [`release`](#claims) again. If it exits 1, show the user the message.
+
+A PR from a fork counts here like any other, by its state alone: nobody but a maintainer can merge it. It still never names an issue or changes a claim, and you still never review or merge it.
 
 The last two sections claim the issue first, without `--build`, because it may not be able to start yet:
 
@@ -375,17 +391,18 @@ On anything but `MINE`, change nothing and follow [Claims](#claims).
 
 #### It was closed without a merge
 
-1. Comment, naming each PR that was closed:
-
-   ```bash
-   gh issue comment <n> --body "No longer waits on a PR: PR #<m> was closed without a merge."
-   ```
-
-2. [Release](#claims) the issue. If the answer is not `RELEASED`, change no label.
-3. Hand it back:
+1. [Release](#claims) the issue. If the answer is not `RELEASED`, stop here and show the user the message. Nothing has changed, so the wait is still live and the next pass tries again.
+2. Hand it back:
 
    ```bash
    gh issue edit <n> --remove-label blocked --remove-label ready-for-agent --add-label needs-info
+   ```
+
+   If it fails, stop here and show the user the message: the wait is still live, and the next pass tries again.
+3. Comment, naming each PR that was closed:
+
+   ```bash
+   gh issue comment <n> --body "No longer waits on a PR: PR #<m> was closed without a merge."
    ```
 
 4. Tell the user. Start nothing for the issue in this pass.
@@ -398,6 +415,7 @@ On anything but `MINE`, change nothing and follow [Claims](#claims).
    gh issue edit <n> --remove-label blocked
    ```
 
+   If it fails, stop here and show the user the message: the wait is still live, and the next pass tries again.
 2. Comment, naming each PR:
 
    ```bash
@@ -662,13 +680,31 @@ Nothing ends this wait by itself, even if the report also names an open PR: a pe
 
 #### Open PRs, with or without open issues
 
-1. Comment on the issue. The first line of the file is exactly `Waits on PR #<a>: <reason>`, or `Waits on PR #<a>, PR #<b>: <reason>` for several. Name only the PRs before the colon; the links hold the issues.
-2. [Record the branch](#a-branch-the-lead-left), then [release](#claims) the issue. If the answer is not `RELEASED`, change no label.
-3. Add `blocked`, and leave the other labels alone: the issue **keeps** `ready-for-agent`, and `plan-approved` if it has it.
+Do these in order, all under the claim you hold. The label comes before the comment, because [a later pass](#a-wait-on-a-pr) takes a `blocked` that is newer than the comment for somebody else's.
+
+1. Read the issue's labels as they are now. If the call fails, stop here, do not release, and show the user the message.
+
+   ```bash
+   gh issue view <n> --json labels
+   ```
+
+   **If it already carries `blocked`,** somebody else set it, and you must not lift it later. Comment the reason, with a first line that does not start with `Waits on PR #`. [Record the branch](#a-branch-the-lead-left), [release](#claims) the issue and change no label. Tell the user that a person has to remove `blocked`, and stop here.
+2. Add `blocked`, and leave the other labels alone: the issue **keeps** `ready-for-agent`, and `plan-approved` if it has it.
 
    ```bash
    gh issue edit <n> --add-label blocked
    ```
+
+   If it fails, stop here: post no comment, do not release, and show the user the message.
+3. Comment on the issue. The first line of the file is exactly `Waits on PR #<a>: <reason>`, or `Waits on PR #<a>, PR #<b>: <reason>` for several. Name only the PRs before the colon; the links hold the issues.
+
+   If it fails, try once more. If it fails again, take the label off again, do not release, and show the user the message:
+
+   ```bash
+   gh issue edit <n> --remove-label blocked
+   ```
+
+4. [Record the branch](#a-branch-the-lead-left), then [release](#claims) the issue. If the answer is not `RELEASED`, leave the label and the comment, and show the user the message: the wait is live, and a later pass goes on with it.
 
 The issue stays in the backlog list, and `blocked` keeps every lead and developer from starting it until [the wait ends](#a-wait-on-a-pr).
 
