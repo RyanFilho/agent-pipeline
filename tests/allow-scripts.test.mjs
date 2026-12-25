@@ -10,6 +10,7 @@ const root = plugin.replaceAll('\\', '/');
 const claim = `${root}/scripts/claim.mjs`;
 const danger = `${root}/scripts/danger-check.mjs`;
 const body = `${root}/scripts/body-check.mjs`;
+const gate = `${root}/scripts/ui-gate.mjs`;
 
 const send = (input, pluginRoot = plugin) =>
   run('hooks/allow-scripts.mjs', [], { input, env: { ...process.env, CLAUDE_PLUGIN_ROOT: pluginRoot } });
@@ -38,6 +39,9 @@ for (const tool of TOOLS) {
       [body, '7'],
       [danger, '--pr 7'],
       [danger, '--files "a b.md" src/[id]/page.tsx'],
+      [gate, 'needed --files "a b.md" src/[id]/page.tsx'],
+      [gate, `needed --issue 7 --base origin/main --checked ${'a'.repeat(40)}`],
+      [gate, 'verdict --pr 8 --issue 7'],
     ]) for (const quote of ['"', "'", '']) approves(`node ${quote}${script}${quote} ${args}`, tool);
     approves(` \tnode  "${claim}"\tshow 'a $b; c' `, tool);
   });
@@ -63,6 +67,7 @@ for (const tool of TOOLS) {
       `node "${root}/./scripts/claim.mjs" show 7`,
       `node "${root}/scripts/merge-settings.mjs" --dry-run`,
       `node "${root}/scripts/split-claude-md.mjs" --dry-run`,
+      `node "${root}/scripts/path-rules.mjs"`,
       `X=1 node "${claim}" show 7`,
       `node "${claim}"show 7`,
       `node "${claim}" "show 7`,
