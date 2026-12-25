@@ -33,6 +33,10 @@ test('the pipeline settings are always a zone', (t) => {
   says(check(t, zones(''), ['.claude/settings.json']), 'DANGER pipeline-config: .claude/settings.json');
 });
 
+test('the config of the UI check is in that zone too', (t) => {
+  says(check(t, zones(''), ['.claude/ui-check.json', 'web/ui-check.json']), 'DANGER pipeline-config: .claude/ui-check.json');
+});
+
 test('a table with no rows means no zones, and a placeholder row is skipped', (t) => {
   says(check(t, zones(''), ['a.txt']), 'clear');
   says(check(t, zones('| `<auth>` | `<src/auth/**>` |\n| `ci` | `ci/**` |'), ['ci/a']), 'DANGER ci: ci/a');

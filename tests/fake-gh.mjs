@@ -1,5 +1,5 @@
 // Loaded with `node --import` before a script: answers its `gh api` calls from the JSON file in
-// FAKE_GH, which holds a small GitHub. Unlike a stand-in `gh` on PATH, this also runs on Windows.
+// FAKE_GH, which holds a small GitHub, and lets `git` through. Unlike a stand-in `gh` on PATH, this also runs on Windows.
 import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -39,6 +39,16 @@ const answer = (state, args) => {
     const permission = state.permissions[decodeURIComponent(person[1])] ?? 'read';
     return permission === 404 ? refuse('Not Found (HTTP 404)') : JSON.stringify({ permission });
   }
+  // For ui-gate.mjs. A file is the list of its names: the new one, then the old one if it moved.
+  const pull = route.match(/^pulls\/(\d+)(\/files)?$/);
+  if (pull) {
+    const { files, ...rest } = state.pulls[pull[1]] ?? refuse('Not Found (HTTP 404)');
+    if (!pull[2]) return JSON.stringify(rest);
+    if (!args.includes('--paginate') || !option('--jq').includes('previous_filename')) refuse('the fake lists files only with --paginate and both names');
+    return files.map((names) => `${JSON.stringify(names)}\n`).join('');
+  }
+  const compare = route.match(/^compare\/(.+)$/);
+  if (compare) return JSON.stringify(state.compares[compare[1]] ?? refuse('Not Found (HTTP 404)'));
   const label = route.match(/^labels\/([^/]+)$/);
   if (label) {
     const name = decodeURIComponent(label[1]);
@@ -88,7 +98,9 @@ const answer = (state, args) => {
   }
 };
 
-childProcess.execFileSync = (command, args) => {
+const { execFileSync } = childProcess;
+childProcess.execFileSync = (command, args, options) => {
+  if (command === 'git') return execFileSync(command, args, options);
   if (command !== 'gh' || args[0] !== 'api') throw new Error(`unexpected command ${command} ${args}`);
   const state = JSON.parse(fs.readFileSync(file, 'utf8'));
   state.calls += 1;

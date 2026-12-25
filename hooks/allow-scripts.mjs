@@ -1,6 +1,6 @@
 // PreToolUse hook for Bash and PowerShell. Approves a plain run of this plugin's own claim.mjs,
-// danger-check.mjs or body-check.mjs, so a lane is not asked. On anything else it prints nothing,
-// and the normal permission rules decide. It never denies.
+// danger-check.mjs, body-check.mjs or ui-gate.mjs, so a lane is not asked. On anything else it
+// prints nothing, and the normal permission rules decide. It never denies.
 //
 // A permission rule cannot do this: the plugin's path differs per user and version, so a rule needs
 // a `*` before the script's name, and that `*` also takes `-e "<code>"`.
@@ -9,7 +9,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SCRIPTS = ['claim.mjs', 'danger-check.mjs', 'body-check.mjs'];
+const SCRIPTS = ['claim.mjs', 'danger-check.mjs', 'body-check.mjs', 'ui-gate.mjs'];
 const windows = process.platform === 'win32';
 
 let raw = '';
