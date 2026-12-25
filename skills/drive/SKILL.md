@@ -413,13 +413,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label
 The order between issues lives in GitHub's blocked-by links, which clear themselves when the blocker closes. The `blocked` label does not, so never use it for this. Read the issue the report names, and the links that exist:
 
 ```bash
-gh issue view <blocker> --json state,url
+gh issue view <blocker> --json state,url,labels
 gh issue view <n> --json blockedBy
 ```
 
-`blockedBy` lists closed blockers too, so take the state of `<blocker>` from the first call. If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link. If the `url` is a pull request's, this section does not apply: treat the report as any other `Blocked:`.
+`blockedBy` lists closed blockers too, so take the state and labels of `<blocker>` from the first call. If `gh` rejects `blockedBy` as an unknown field, go on as if there were no link. If the `url` is a pull request's, this section does not apply: treat the report as any other `Blocked:`.
 
-**If the blocker is open:**
+**If the blocker is open and not labelled `verify-after-deploy`:**
 
 1. Link it, unless it is already among the links:
 
@@ -433,9 +433,9 @@ gh issue view <n> --json blockedBy
 3. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
 4. Comment the reason: `gh issue comment <n> --body "Waits on #<blocker>: <reason>"`.
 
-*Choose* drops the issue while the blocker [counts](#3-implement), and the next pass after that can start it. If the report names several open issues, link each one.
+*Choose* drops the issue while the blocker [counts](#3-implement), and the next pass after that can start it. If the report names several such issues, link each one.
 
-**If the blocker is already closed, or the link cannot be made:** do not link it and do not start the issue again by yourself. Comment what you found, release the issue, then remove `ready-for-agent` and add `needs-info` with the command above.
+**If the blocker is already closed, is open and labelled `verify-after-deploy`, or the link cannot be made:** do not link it and do not start the issue again by yourself. Its work is merged or the link is missing, so nothing would hold the issue back, and the next developer could report the same. Comment what you found, release the issue, then remove `ready-for-agent` and add `needs-info` with the command above. If the report names several issues, one like this is enough: link the others as above, but still end with `needs-info`.
 
 ### The danger check
 
