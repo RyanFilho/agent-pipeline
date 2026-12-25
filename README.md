@@ -169,19 +169,20 @@ Six settings in `.claude/agent-pipeline.md` change how the lead, a developer and
 | **Merge** | `human`: the lead marks an approved PR ready and stops. You merge it | `auto`: the lead merges it once every reviewer approved and CI is green |
 | **Reviews** | `spec, code, security`: the reviewer agents that must approve every PR, run in parallel | any subset, or the name of another agent that answers `APPROVED` or `CHANGES` |
 
-With *Verify after deploy* `on`, two more lines tell `/agent-pipeline:verify` where to look:
+With *Verify after deploy* `on`, three more lines tell `/agent-pipeline:verify` where to look and how. The last is optional:
 
 | Setting | Example | Meaning |
 |---|---|---|
 | **Deployed app** | `https://app.example.com` | the base URL the checks run against |
 | **Deployed version** | `workflow deploy.yml`, `workflow backend.yml, frontend.yml`, or `command curl -s https://app.example.com/version` | how to tell which commit is live. `workflow` lists every deploy workflow; each is live at its latest successful run on the default branch. `command` is a read-only command that prints the live commit SHA, such as a `/version` route that serves the build's SHA |
+| **Signed-in check** (optional) | `command bash scripts/signed-in-get.sh` | how to check a route that needs a sign-in. The command is a script your project writes and owns: it takes one route, signs in with your test account, sends one `GET` to that route on the deployed app, and prints the status and the body, never the token. It needs an allow rule in your `.claude/settings.json`, such as `Bash(bash scripts/signed-in-get.sh *)`. By setting it, you accept whatever the sign-in itself changes, such as resetting a demo account. On Windows, make it a `bash` script: Git Bash turns a route passed straight to `node` or `python` into a file path |
 
 ### Running the checks
 
 The lead never starts a `verify-after-deploy` issue. It lists them at the end of each pass and offers `/agent-pipeline:verify`, which you can also run by hand after a deploy, or on a schedule. For each open `verify-after-deploy` issue (or only the numbers you pass), it:
 
 1. finds the merged PR that opens with `Refs #<n>`, and checks that its merge commit is live. With several deploy workflows, it reads each one's `paths:` or `paths-ignore:` from the workflow file and waits only on the ones the PR's files touched. A workflow without a filter is always touched. A merge that touched none, such as a docs-only change, is checked at once, with a note that no deploy ran. Otherwise the issue keeps waiting, untouched.
-2. runs the exact check in the issue's *Verify after deploy* section against the deployed app. It only reads: a check that would write data or change a setting, or that needs a secret the session lacks, is skipped and left for a person.
+2. runs the exact check in the issue's *Verify after deploy* section against the deployed app. It only reads: a check that would write data or change a setting, or that needs a secret the session lacks, is skipped and left for a person. A `GET` on a route that needs a sign-in runs through the *Signed-in check* command when you set one, and is skipped when you did not. The route comes from the issue, so one that does not start with a single `/`, or holds anything but letters, digits and `/ _ . ~ % ? = & , : -`, is skipped too.
 3. **passes**: closes the issue with the evidence (the check, what it showed, the live commit and the time).
 4. **fails**: comments what the check showed against what it had to show, and swaps `verify-after-deploy` for `needs-info`. You decide on a fix with `/agent-pipeline:plan <n>`. The PR is not reverted.
 
