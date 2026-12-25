@@ -12,6 +12,21 @@ const answer = (state, args) => {
   const option = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const method = option('-X') ?? 'GET';
   const fields = args.filter((arg, i) => args[i - 1] === '-f').map((field) => field.match(/^(.*?)=(.*)$/s).slice(1));
+  if (endpoint === 'graphql') {
+    // Only the query of body-check.mjs, with the parts of the history that its page sizes give.
+    const variables = Object.fromEntries(args.filter((arg, i) => args[i - 1] === '-F').map((field) => field.split('=')));
+    const [[, query]] = fields;
+    if (!/^query\b/.test(query)) state.writes += 1;
+    if (variables.owner !== '{owner}' || variables.repo !== '{repo}') refuse('the fake knows only the current repository');
+    const history = state.histories[variables.n] ?? refuse(`Could not resolve to an Issue with the number of ${variables.n}.`);
+    const first = Number(query.match(/userContentEdits\(first:(\d+)\)/)[1]);
+    const last = Number(query.match(/timelineItems\(last:(\d+),itemTypes:\[LABELED_EVENT\]\)/)[1]);
+    return JSON.stringify({ data: { repository: { issue: {
+      createdAt: history.createdAt, author: history.author,
+      userContentEdits: { pageInfo: { hasNextPage: history.edits.length > first }, nodes: history.edits.slice(0, first) },
+      timelineItems: { nodes: history.labeled.slice(-last) },
+    } } } });
+  }
   const url = new URL(endpoint.replace('{owner}/{repo}', 'o/r'), 'https://api.github.com/');
   const rows = (all) => {
     if (!args.includes('--paginate') || option('--jq') !== '.[] | @json') refuse('the fake lists only with --paginate and the usual --jq');
@@ -20,7 +35,10 @@ const answer = (state, args) => {
   if (endpoint === 'user') return JSON.stringify({ login: state.me });
   const route = url.pathname.replace('/repos/o/r/', '');
   const person = route.match(/^collaborators\/(.+)\/permission$/);
-  if (person) return JSON.stringify({ permission: state.permissions[decodeURIComponent(person[1])] ?? 'read' });
+  if (person) {
+    const permission = state.permissions[decodeURIComponent(person[1])] ?? 'read';
+    return permission === 404 ? refuse('Not Found (HTTP 404)') : JSON.stringify({ permission });
+  }
   const label = route.match(/^labels\/([^/]+)$/);
   if (label) {
     const name = decodeURIComponent(label[1]);
