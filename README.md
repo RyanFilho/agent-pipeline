@@ -215,6 +215,7 @@ PASS response status
 PASS loading
 FAIL sideways scroll: /orders, webkit, phone (+2 more)
 PASS accessibility, 4 below serious
+WARN already on main: /orders color-contrast (+3 more)
 Report: .ui-check/20261225101530-3fa9c1/report.json
 ```
 
@@ -224,6 +225,7 @@ A page fails when it throws an error that nothing catches, answers with a status
 
 ```json
 {
+  "install": "npm ci",
   "build": "npm run build",
   "serve": "npm run preview -- --port {port}",
   "pages": ["/", "/orders"]
@@ -232,18 +234,30 @@ A page fails when it throws an error that nothing catches, answers with a status
 
 | Field | Default | Meaning |
 |---|---|---|
+| `install` | none | a command, such as `npm ci`, that installs the packages in a fresh checkout. It runs only for the [comparison with the default branch](#ui-check-base), never in your own folder |
 | `build` | none | a command, run once before serving |
 | `serve` | required | the command that starts the app and keeps running. `{port}` in it is replaced by a free port, which is also in the environment variable `PORT` |
 | `url` | `http://localhost:{port}` | the base URL. Its host must be `localhost` or `127.0.0.1`, and its port `{port}` |
 | `ready` | `/` | the path that answers with a status below 400 once the app is up |
 | `readySeconds` | `120` | how long to wait for that |
-| `timeoutMinutes` | `15` | the limit for the whole run, without the install of the browsers |
+| `timeoutMinutes` | `15` | the limit for the whole run, with the comparison and without the install of the browsers |
 | `pages` | required | the paths to open, each starting with one `/` |
 | `browsers` | all three | any of `chromium`, `firefox`, `webkit` |
 | `sizes` | `{"phone": [390, 844], "desktop": [1440, 900]}` | names, each with a width and a height |
 | `accessibility` | `{"failOn": "serious", "ignore": []}` | what fails the [accessibility check](#ui-check-accessibility) |
 | `signIn` | none | how to [sign in](#ui-check-sign-in) for the pages that need it |
 | `tests` | none | a command that runs [the project's own tests](#ui-check-own-tests) against the app |
+
+<a id="ui-check-base"></a>
+
+**Old problems only warn.** When a page fails, the script also checks out the commit where your branch left the default branch, in a temporary folder outside the repository. There it runs `install`, `build` and `serve`, and opens the failed pages again, in the same browser and size. What fails there too does not fail your branch: one `WARN already on <default branch>` line names the first page and problem, and counts the other ones, each page and problem once. With only warnings left, the result is `PASS`. The report lists them under `known`. A run without a failed page does none of this.
+
+- It is the same problem when the kind of check matches, and for accessibility the rule, for a page error or a page that does not load the message, and for a bad response the status.
+- A page that the default branch does not have stays a failure. That is also so when it answers with 404 on both sides, unless the config on that commit lists the page already. An app that answers unknown addresses with status 200 hides this: there, a problem that its "not found" page shares with your new page becomes a warning.
+- The project's own tests are not compared: a failure there always counts.
+- Without `install`, or when the old commit cannot be installed, built, served or checked in time, all failures stay, and a line says `base not compared: <why>`. The report has the full reason.
+
+The folder is removed at the end, so each comparison installs and builds again.
 
 <a id="ui-check-accessibility"></a>
 
@@ -279,13 +293,13 @@ A page fails when it throws an error that nothing catches, answers with a status
 
 **The project's own tests.** `tests` runs once after the pages, while the app is up, with the app's address in the environment variable `BASE_URL`. An exit code other than 0 fails the check. Its output is in `tests.log` in the report folder. The tests use the project's own Playwright, if they need one, so install its browsers yourself.
 
-**New commands need your yes.** The script runs `build`, `serve` and `tests` only when they are the same as in the copy of the config on `origin/<default branch>`, so a branch cannot bring commands of its own. The same goes for the environment variables that `signIn` names, because their values are typed into the branch's pages. The *Default branch* in the settings must also be the one your clone records for `origin`; if the clone records none, `git remote set-head origin --auto` sets it. When a command or a variable differs, the script names it and runs nothing, unless it gets `--new-commands`. The skill shows you what differs and asks first. That is also the case the first time, before the config is merged. What a command calls, such as a script in `package.json`, is not compared.
+**New commands need your yes.** The script runs `install`, `build`, `serve` and `tests` only when they are the same as in the copy of the config on `origin/<default branch>`, so a branch cannot bring commands of its own. The same goes for the environment variables that `signIn` names, because their values are typed into the branch's pages. The *Default branch* in the settings must also be the one your clone records for `origin`; if the clone records none, `git remote set-head origin --auto` sets it. When a command or a variable differs, the script names it and runs nothing, unless it gets `--new-commands`. The skill shows you what differs and asks first. That is also the case the first time, before the config is merged. What a command calls, such as a script in `package.json`, is not compared.
 
 **The browsers** are installed by the first run, in `~/.agent-pipeline/ui-check/`, at versions the plugin pins. They take several hundred MB, about 900 on Windows. The folder that Playwright shares between projects is not used. A plugin update can pin a new version, which gets a folder of its own; you can delete the older `tools-…` folders. On Linux, a browser may need system libraries: the error then says which.
 
 | Exit code | Meaning |
 |---|---|
-| `0` | every check passed |
+| `0` | every check passed, or only warnings are left |
 | `2` | a check failed |
 | `1` | the check could not run, and the reason is on stderr: for example a mistake in the config, an app that never answered, a sign-in that failed, or a browser that could not start |
 
@@ -445,7 +459,8 @@ agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, cons
 hooks/            hooks.json, guard-commit.mjs, allow-scripts.mjs
 scripts/          danger-check.mjs, claim.mjs, body-check.mjs, ui-gate.mjs, ui-check.mjs, merge-settings.mjs, split-claude-md.mjs,
                   and path-rules.mjs, which danger-check.mjs and ui-gate.mjs share
-scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, sign-in.mjs, pages.mjs, and the pinned versions in tools/
+scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, sign-in.mjs, pages.mjs, base.mjs, compare.mjs,
+                  and the pinned versions in tools/
 tests/            for the scripts, the hooks and the permission rules: node --test tests/
 templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
                   verify-after-deploy-field.yml, human-check.yml
