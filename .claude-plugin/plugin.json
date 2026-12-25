@@ -7,5 +7,6 @@
     "url": "https://github.com/RyanFilho"
   },
   "repository": "https://github.com/RyanFilho/agent-pipeline",
+  "license": "MIT",
   "keywords": ["workflow", "github-issues", "multi-agent", "pull-requests", "worktrees", "code-review"]
 }
