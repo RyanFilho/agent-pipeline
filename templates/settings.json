@@ -7,6 +7,9 @@
   "enabledPlugins": {
     "agent-pipeline@agent-pipeline": true
   },
+  "env": {
+    "CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"
+  },
   "permissions": {
     "allow": [
       "Bash(gh issue view *)",
