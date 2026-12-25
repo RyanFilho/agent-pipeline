@@ -48,22 +48,30 @@ Show the user one table before creating anything:
 | # | Title | Type | Area | Priority | Blocked by |
 |---|---|---|---|---|---|
 
-On their go-ahead, create each issue with the sections of the project's issue template and the labels from step 3, and link the spec:
+On their go-ahead, create each issue with the sections of the project's issue template and the labels from step 3, and link the spec. **Create a blocker before the issue it blocks**, because the link needs its number:
 
 ```bash
-gh issue create --title "<title>" --body-file <file> --label "type: <t>" --label "area: <a>" --label "P<n>"
+gh issue create --title "<title>" --body-file <file> --label "type: <t>" --label "area: <a>" --label "P<n>" --parent <p> --blocked-by <b>
 ```
 
-Link blockers with GitHub's issue dependencies, so the lead sees them. The id is the blocking issue's numeric id, not its number:
+Leave out `--parent` or `--blocked-by` when the issue has none; several blockers go in one flag, as `<b>,<c>`. A feature of several issues gets a parent issue that links the spec, created first, which keeps the board readable. Between issues that already exist, link with:
 
 ```bash
-gh api repos/<owner>/<repo>/issues/<blocking>  --jq .id
+gh issue edit <blocked> --add-blocked-by <blocker>
+gh issue edit <parent> --add-sub-issue <child>
+```
+
+**Issue text never repeats a blocker or a parent.** The link clears itself when the blocker closes, and a sentence does not. A child may still link its parent for the design, and an issue that is only related is a plain `#<n>` in the text. The *Blocked by* column of the plan's table is there for the approval, and stays.
+
+**Older `gh`.** These flags need GitHub CLI 2.94 or later. If `gh` rejects one as unknown, it created nothing: create the issue without them, then link it with these calls. `<id>` is the numeric id the first one prints for the blocker or the child, not its number:
+
+```bash
+gh api repos/<owner>/<repo>/issues/<blocker or child> --jq .id
 gh api repos/<owner>/<repo>/issues/<blocked>/dependencies/blocked_by -X POST -F issue_id=<id>
+gh api repos/<owner>/<repo>/issues/<parent>/sub_issues -X POST -F sub_issue_id=<id>
 ```
 
-If that endpoint is unavailable, write `Blocked by #<n>` at the top of the body instead, and tell the user the lead will not see it.
-
-For a feature of several issues, a parent issue that links the spec and lists the children as sub-issues keeps the board readable (`gh api repos/<owner>/<repo>/issues/<parent>/sub_issues -X POST -F sub_issue_id=<id>`).
+If the host has no dependencies at all, and so refuses that call too, write `Blocked by #<n>` at the top of the body instead, and tell the user the lead will not see it.
 
 Label each issue that meets every point in step 3 with `ready-for-agent`. Label the rest `needs-info` and say what is missing.
 
@@ -95,10 +103,14 @@ Then, for each number you hold:
 
 1. Read it with `gh issue view <n> --comments`, plus the code and docs it names.
 2. Check it against the list in step 3.
-3. If something is missing and you can fill it from the code, edit the body (`gh issue edit <n> --body-file <file>`). Do not post the brief as a comment: the body is what the developer reads.
+3. If something is missing and you can fill it from the code, edit the body (`gh issue edit <n> --body-file <file>`). Replace a blocker or parent named in the text with a link, as in [step 4](#4-show-the-plan-then-file-it). Do not post the brief as a comment: the body is what the developer reads.
 4. If only the user can answer, ask them, batched across all the issues.
 5. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
-6. If it is too big, split it as in step 3, release the claim, and close it in favour of the children.
+6. If it is too big, split it. `<n>` stays open as the parent, so never close it:
+   - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `ready-for-agent` yet.
+   - Add `--label plan-approved` to every child: the user has just approved the table, and `/agent-pipeline:drive <n>` would otherwise ask for the same approval again.
+   - Remove `ready-for-agent` from `<n>`, and `needs-info` and `blocked` if present: the children are what gets built.
+   - Release the claim, and only then label the children `ready-for-agent` or `needs-info`, as in step 4: your claim on the parent holds them too. If the release does not answer `RELEASED`, do not add `ready-for-agent`, and tell the user what it said.
 
 ## Lane mode
 
@@ -115,8 +127,8 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
    If there are questions, post them as **one** comment that opens `## Questions`: numbered, each with the answer you recommend and what it changes. Report `PLAN QUESTIONS` and stop. Create nothing before they are answered.
 3. **Write the design into the ticket body**, not a spec file: keep the original request on top and add a `## Design` section with the goal, the design, what you rejected and why, and the open risks. A developer's worktree is cut from the default branch, so a spec that is not merged there does not exist for it; the ticket does. If a decision deserves an ADR, make recording it a `type: docs` slice.
 4. **Slice** as in [step 3](#3-slice-it-into-issues).
-   - One slice: the ticket itself becomes the brief. Edit its body into the project's issue-template sections, under the design.
-   - Several: the ticket becomes the parent. Create each child, link it as a sub-issue and link its blockers, as in [step 4](#4-show-the-plan-then-file-it). Each child links `#<n>` for the design.
+   - One slice: the ticket itself becomes the brief. Edit its body into the project's issue-template sections, under the design, and link its blockers with `gh issue edit <n> --add-blocked-by <b>`.
+   - Several: the ticket becomes the parent. Create each child with `--parent <n>` and `--blocked-by <b>`, a blocker before the issue it blocks, as in [step 4](#4-show-the-plan-then-file-it), which also has the calls for an older `gh`. Each child links `#<n>` for the design, and its text never repeats a blocker or the parent.
    - Give every issue its labels, but **not** `ready-for-agent`: the lead adds it when the user approves.
 5. **Name the danger zones.** Run the check on every path the briefs name under *Where in the code*:
 

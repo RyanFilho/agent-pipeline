@@ -30,9 +30,8 @@ If the path contains `/worktrees/`, this session has a worktree of its own: carr
 
 ```bash
 git fetch origin
-gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences
+gh issue view <n> --json number,title,state,labels,assignees,body,closedByPullRequestsReferences,blockedBy
 git ls-remote --heads origin
-gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by
 ```
 
 `closedByPullRequestsReferences` lists the open and merged PRs that link this issue. Ignore each one whose `repository` is not this one, open or merged. For each of the others, run:
@@ -51,7 +50,9 @@ Stop and send the step 7 report with `Blocked:` filled in when any of these is t
 - it is labelled `verify-after-deploy`: it is built and merged, and waits only on a check against the deployed app
 - an open PR that counts, or a remote branch, already names it, which means another session is on it
 - it carries a label the settings list as not available
-- it has an open blocker (the `gh api` count is above 0)
+- it has an open blocker: a node in `blockedBy` whose `state` is `OPEN`. Closed blockers stay in that list and do not count
+
+If `gh` rejects `blockedBy` as an unknown field, it is older than 2.94: run the `gh issue view` again without it, and read the number of open blockers with `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by`. Above 0 means blocked.
 
 **Then check that the issue is ready**, because no person checked it before it reached you. It is ready when:
 
