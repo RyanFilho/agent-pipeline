@@ -22,7 +22,7 @@ Read by `/agent-pipeline:drive`, `/agent-pipeline:plan`, `/agent-pipeline:implem
 A setting left out of this file takes its default.
 
 - **Test cadence:** `inner-loop` <!-- default: build and fast tests while implementing, slow tests once at the end. Or end-only: nothing while implementing, then every command above once, in full, before the PR -->
-- **Visual QA:** `required` <!-- default: check each touched screen in every theme and at phone, tablet and desktop widths. Or none: the project has no UI, or does not gate on rendered checks -->
+- **Visual QA:** `required` <!-- default: check each touched screen in every theme and at phone, tablet and desktop widths. Or none: the project has no UI, or does not gate on rendered checks. Or labelled: a script opens the pages of a web app in three browsers before the push, only for an issue with the label ui-check or a change that matches the UI check paths below; it needs .claude/ui-check.json -->
 - **Verify after deploy:** `off` <!-- default: every issue closes when its PR merges. Or on: an issue whose "Verify after deploy" section is filled in stays open after the merge, labelled verify-after-deploy, until /agent-pipeline:verify sees that check pass against the deployed app -->
 - **Deployed app:** `<https://app.example.com>` <!-- only when Verify after deploy is on: the base URL the checks run against -->
 - **Deployed version:** `workflow <deploy.yml>` <!-- only when Verify after deploy is on: how /agent-pipeline:verify tells which commit is live. workflow <file>, <file>: every workflow that deploys from the default branch, each live at its latest successful run; verify reads each one's path filters from the workflow file and waits only on the ones a merge touched. Or command <cmd>: a read-only command that prints the live commit SHA, such as curl -s <url>/version when the app serves its build SHA there -->
@@ -57,6 +57,15 @@ Paths where a change needs your say. `/agent-pipeline:drive` checks every PR's f
 | `ci` | `.github/workflows/**` |
 | `<auth>` | `<src/auth/**>` |
 <!-- * stays inside a folder, ** crosses folders, and a pattern without a slash matches that name anywhere. Typical zones: migrations and seeds, auth, payments, infrastructure, CI and deploy workflows, dependency manifests, public API contracts. Keep the list short: every hit is a stop -->
+
+## UI check paths
+
+A change to one of these files needs the UI check before its PR is ready.
+
+| Name | Paths |
+|---|---|
+| `<screens>` | `<src/pages/**>`, `<src/components/**>` |
+<!-- only when Visual QA is labelled: delete this section otherwise. The paths work like those of the danger zones. Typical rows: pages, components, styles, the front end's config. With no rows, keep the header: then only the label ui-check asks for the check -->
 
 ## Gates
 

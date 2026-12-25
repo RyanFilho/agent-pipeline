@@ -154,12 +154,17 @@ It asks you for six things, batched, each with a recommended answer. Everything 
 It inspects the repository, shows what it found, and asks once for anything it had to guess. Then, on a branch:
 
 - **`.claude/agent-pipeline.md`**: the repository, merge method, build and test commands, the [workflow settings](#workflow-settings) (with the deployed app and how to read its live commit, when *Verify after deploy* is on), labels (including the ones every issue must carry, which filed follow-ups get too), areas that must not run in parallel, the [danger zones](#danger-zones), and the project's gates. Every pipeline session reads it.
+- **The [UI check](#ui-check)**, if you choose `labelled` for *Visual QA*. `adopt` suggests it, on an update too, for a UI that runs in a browser and that commands can build and serve; the default stays `required`. It costs several hundred MB of browsers per machine and some minutes per check. Under any other value, none of this happens:
+  - it proposes the *UI check paths* and `.claude/ui-check.json` from your code, and you edit both before it writes them. For a sign-in it asks for the names of environment variables, never for a value
+  - it offers one real run on the setup branch, after you have seen the commands
+  - it creates the label `ui-check`. When `labelled` was just turned on, it also looks through the open issues for files that match the paths, and labels the ones you confirm. It leaves out parents with open sub-issues and issues that somebody holds. One it misses is still caught, because the files a change really touches are matched too
+  - an update with `labelled` already set keeps your paths and config, and adds only what is missing
 - **`.claude/settings.json`**:
   - permission allow and deny lists, so the lanes run without prompts, and pushes to the default branch and force pushes are refused. They cover both the Bash and the PowerShell tool. If your project has Bash deny rules of its own without a PowerShell form, `adopt` names them and offers to add it. The plugin's claim, danger check, body check, UI gate and UI check scripts are not in the list: a hook of the plugin approves them. The two rules that older versions added for the first two are removed, because they also matched other `node` commands. Update the plugin on every machine before you run `adopt` again, or a teammate on an older version gets prompts for those two scripts
   - `CLAUDE_CODE_USE_POWERSHELL_TOOL` set to `0`, unless the project already sets it. It turns the PowerShell tool off where Git Bash is installed, because the pipeline's commands are written for Bash
   - the plugin's marketplace, and the plugin enabled; each teammate still [installs it](#install) once
-- **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on. An existing label with the same role is renamed, so its issues keep it.
-- **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. They label issues `ready-for-agent`, except in a public repository, where that label is left out. If a public repository's templates had the label, `adopt` lists the open issues that carry it before the PR and again after the merge, and you pick which ones lose it. Until you have answered that second list, do not run `drive` on the backlog, whole or in part, or leave such a run going: it builds every issue with the label, whoever filed it. If a private repository becomes public, run `adopt` again. An optional *Human check* template files `ready-for-human` issues.
+- **Labels**: `ready-for-agent`, `in-progress`, `needs-info`, `needs-approval`, `plan-approved`, `blocked`, `deferred`, `ready-for-human`, `type:`, `area:` and `P1` to `P3`, plus `verify-after-deploy` when that setting is on and `ui-check` when *Visual QA* is `labelled`. An existing label with the same role is renamed, so its issues keep it.
+- **Issue templates** for features, bugs, chores and docs, with *Acceptance criteria*, *Where in the code*, *Out of scope* and *Verify*, plus *Verify after deploy* when that setting is on. *Verify* asks for screens, themes and widths only when *Visual QA* is `required`. They label issues `ready-for-agent`, except in a public repository, where that label is left out. If a public repository's templates had the label, `adopt` lists the open issues that carry it before the PR and again after the merge, and you pick which ones lose it. Until you have answered that second list, do not run `drive` on the backlog, whole or in part, or leave such a run going: it builds every issue with the label, whoever filed it. If a private repository becomes public, run `adopt` again. An optional *Human check* template files `ready-for-human` issues.
 - **`CLAUDE.md`**: the pipeline's rules, plus an exception if the project tells agents not to commit or run tests unless asked. If the file is over about 200 lines, `adopt` offers to split it into path-scoped `.claude/rules/`, and says how many tokens every session pays for it.
 - **CI**: suggested `paths-ignore` lines, so a change to agent config does not deploy.
 - **Default branch protection**: if there is none, an offer to add a GitHub ruleset that takes changes only through a pull request.
@@ -235,7 +240,9 @@ A page fails when it throws an error that nothing catches, answers with a status
 
 A result holds until a file that matches the table changes after it. When only the label asks for the check, any change ends it. **A check that cannot run is not a pass:** the developer pushes the branch, opens no PR and reports the reason, and the lead passes it on to you. A lane never uses `--new-commands`, so merge a new or changed command in `.claude/ui-check.json` in a PR of its own first.
 
-To turn it on by hand in a project:
+**To turn it on, run `/agent-pipeline:adopt`** in the project, also if it adopted the pipeline before, and choose `labelled`: it [does all the steps](#what-adopt-changes-in-a-project), and finds the open issues that need the label.
+
+Or by hand:
 
 1. In `.claude/agent-pipeline.md`, set *Visual QA* to `labelled` under *Workflow*, and add the table. The rows work like those of the danger zones:
 
@@ -510,9 +517,9 @@ scripts/          danger-check.mjs, claim.mjs, body-check.mjs, ui-gate.mjs, ui-c
                   and path-rules.mjs, which danger-check.mjs and ui-gate.mjs share
 scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, sign-in.mjs, pages.mjs, base.mjs, compare.mjs, speed.mjs,
                   and the pinned versions in tools/
-tests/            for the scripts, the hooks and the permission rules: node --test tests/
-templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
-                  verify-after-deploy-field.yml, human-check.yml
+tests/            for the scripts, the hooks, the permission rules and the templates: node --test tests/
+templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, ui-check.json, claude-md-section.md,
+                  ISSUE_TEMPLATE/, verify-after-deploy-field.yml, human-check.yml
 ```
 
 **To change the workflow for everyone, edit the skills here.** Project-specific detail belongs in each project's `.claude/agent-pipeline.md`.
