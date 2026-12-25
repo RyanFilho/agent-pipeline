@@ -22,7 +22,7 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
 Stop and ask the user only for these, batched into one message, each with the answer you recommend:
 
 1. **A plan to approve** (ticket mode).
-2. **An open question** only a person can answer: a product or design decision a lane raised.
+2. **An open question** only a person can answer: a product or design decision a lane raised, or [a ticket that cannot be planned](#a-blocked-plan-waits) as it stands.
 3. **A danger zone** the user has not approved for this issue.
 4. **A loop that did not converge**: a second `CHANGES` from the same reviewer, a second `not ready`, CI red after the developer's two attempts, or a finding the developer contests.
 5. **An unclear request**: the arguments could mean existing issues or something new to build. Ask [one question with both readings](#what-to-drive), before you file or start anything.
@@ -80,7 +80,7 @@ If the last field of the `HELD` line is `parent #<p>`, ask about the parent, onc
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
 ```
 
-It removes `in-progress` and the assignee, so never edit those yourself. Release first, then add or remove the other labels in the same step. If it answers `HELD` or exits 1, change no label; only the row for a merged PR says otherwise. An issue that waits on the user's answer, approval or merge keeps its claim.
+It removes `in-progress` and the assignee, so never edit those yourself. Release first, then add or remove the other labels in the same step. If it answers `HELD` or exits 1, change no label; only the row for a merged PR says otherwise. An issue that waits on the user's answer, approval or merge keeps its claim, except a ticket whose [plan is blocked](#a-blocked-plan-waits).
 
 ## What to drive
 
@@ -151,6 +151,7 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | held by another session: `HELD`, or `FREE` with an open PR or a branch that names it | Not yours, whatever its labels say. [A stop](#claims) in ticket mode, skipped in backlog mode |
 | `needs-approval` | [Approval](#2-approval) if no PR names it, the [danger stop](#the-danger-check) if one does. Ask again |
 | `blocked`, `deferred` or `ready-for-human` | Not an agent's. Say why and leave it |
+| `needs-info`, and the newest comment starts with `Plan blocked: `, not counting claim comments | [A blocked plan waits](#a-blocked-plan-waits): a stop. Ask again, and start nothing |
 | open sub-issues | A parent: drive the children. When none is open, close it with a comment listing their PRs |
 | open PR, not a draft | [Finish](#5-finish) |
 | open PR, a draft | [Review](#4-review) |
@@ -160,10 +161,33 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 
 A sub-issue is planned with its parent, never by itself: if one lacks `plan-approved`, its parent's plan is not approved yet, so go to [Approval](#2-approval) for the parent.
 
-**In flight or stale.** This applies only to issues you hold: a missing lane on any other issue is not a dead lane, but somebody else's. Check it before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`.
+### A blocked plan waits
+
+For each ticket that carries `needs-info`, read the comments:
+
+```bash
+gh issue view <n> --comments
+```
+
+Leave out every comment whose first line starts with `Claim: ` or `Claim released: `: the release is posted after the marker, and does not count as newer. If the newest comment left starts with `Plan blocked: `, the ticket waits on the user. Otherwise the row does not match: go on down the table.
+
+**While it waits,** this is an *open question* [stop](#when-you-stop). Show the reason and recommend what to do next: say what is missing, or close the ticket if it is already built or not this repository's. Start no lane, change no label and take no claim. The rest of the work set goes on.
+
+**Any one of these ends the wait:**
+
+- **The user answers in this conversation.** [Claim](#claims) the ticket first, with `take <n>`. On `MINE`, post the user's words as a comment and go to [Plan](#1-plan). If the answer is to close the ticket, close it instead and release it.
+- **A newer comment on the ticket** that is not a claim comment.
+- **Somebody removes `needs-info`**, for example after editing the body.
+
+After either of the last two the row no longer matches, so the ticket takes the first row below it that does, usually [Plan](#1-plan).
+
+### In flight or stale
+
+This applies only to issues you hold: a missing lane on any other issue is not a dead lane, but somebody else's. Check it before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`.
 
 - **The lane is working:** wait for its report, whatever the labels say. Never start a second lane for the issue, and never show a plan that its lane is still revising.
 - **The plan lane reported `PLAN QUESTIONS` and the user has not answered:** it waits on the user. Ask again with the other stops, and start nothing for it.
+- **The plan lane's last report is `PLAN BLOCKED`, and the ticket is on the *Plan* row:** its wait is over. You released its claim, so this holds although the ticket is `FREE`. Go to [Plan](#1-plan), which claims it and uses that lane again.
 - **An implement lane is gone, or stopped without a report:** claim it to build as in [Implement](#3-implement), which changes nothing if you already did, and start it again, as `/agent-pipeline:implement <n> resume claim <id>` when a branch exists.
 - **A plan lane is gone, or stopped without a report:** start a new one, unless the ticket carries `needs-approval` and no comment newer than its `## Plan` asks for changes. That plan is finished: go to [Approval](#2-approval).
 
@@ -197,17 +221,23 @@ Claim the issue before you change a label or start the lane:
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>
 ```
 
-On anything but `MINE`, start nothing and follow [Claims](#claims). The claim stays while the plan or its questions wait on the user. On `MINE`, take the issue out of the backlog while it is planned, then start the plan lane:
+On anything but `MINE`, start nothing and follow [Claims](#claims). The claim stays while the plan or its questions wait on the user. On `MINE`, take the issue out of the backlog while it is planned:
 
 ```bash
 gh issue edit <n> --remove-label ready-for-agent --remove-label needs-info
 ```
 
+Then start the plan lane. If the lane whose last report on this ticket is `PLAN BLOCKED` is still there, do not start a second one: send it `Answers on #<n>: plan it again from the start, and report again.`
+
 When it reports:
 
 - `PLAN READY #<n> | …`: go to [approval](#2-approval).
 - `PLAN QUESTIONS #<n> | …`: read them with `gh issue view <n> --comments` and ask the user, in one message, with the lane's recommended answers. Post the answers as one comment on the issue, then send the lane `Answers on #<n>: continue, and report again.`
-- `PLAN BLOCKED #<n> | <reason>`: comment the reason, [release](#claims) the issue, label it `needs-info`, and tell the user.
+- `PLAN BLOCKED #<n> | <reason>`: post a comment whose first line is `Plan blocked: <reason>`, [release](#claims) the issue, label it `needs-info`, and tell the user. The [stage table](#the-stage-of-an-issue) reads that line, so write it exactly so. The ticket then [waits](#a-blocked-plan-waits).
+
+  ```bash
+  gh issue comment <n> --body "Plan blocked: <reason>"
+  ```
 
 ## 2. Approval
 
