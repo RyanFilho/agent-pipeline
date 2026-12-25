@@ -82,6 +82,16 @@ export const refuseNewCommands = (config) => {
   try { settings = fs.readFileSync(SETTINGS, 'utf8'); } catch { /* the message below covers it */ }
   const branch = settings.match(/^[-*] \*\*Default branch:\*\* `([\w./-]+)`/m)?.[1];
   if (!branch) throw new Error(`cannot read the *Default branch* in ${SETTINGS}, so the commands cannot be compared with it`);
+  // The branch under check can change the settings, and could name itself there. What the remote's
+  // default branch is stands in the clone, where no commit reaches it.
+  let actual;
+  try {
+    actual = execFileSync('git', ['symbolic-ref', 'refs/remotes/origin/HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim().replace('refs/remotes/origin/', '');
+  } catch {
+    throw new Error('this clone does not say what the default branch of origin is, so the commands cannot be compared with it. `git remote set-head origin --auto` asks the remote. Nothing was run.');
+  }
+  if (actual !== branch) throw new Error(`the *Default branch* in ${SETTINGS} is ${branch}, but that of origin is ${actual}. Nothing was run.`);
 
   let known = null;
   try {

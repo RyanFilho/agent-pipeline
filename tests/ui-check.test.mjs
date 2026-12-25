@@ -44,6 +44,7 @@ const project = (t, config = {}, mode = 'works') => {
   git(dir, 'add', '.');
   git(dir, 'commit', '-q', '-m', 'app');
   git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(dir, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
 
   const lines = (name) => fs.readFileSync(path.join(outside, name), 'utf8').split('\n').filter(Boolean);
   return {
@@ -234,6 +235,20 @@ describe('ui-check', { concurrency: 6 }, () => {
     refuses(await run(at), /no copy on origin\/main to compare build and serve with/);
     fs.rmSync(path.join(at.dir, '.claude/agent-pipeline.md'));
     refuses(await run(at), /Default branch/);
+  });
+
+  test('a branch cannot choose what its commands are compared with', async (t) => {
+    const at = project(t);
+    write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, build: 'echo x> built.txt' }));
+    write(at.dir, '.claude/agent-pipeline.md', SETTINGS.replace('main', 'feat/x'));
+    git(at.dir, 'add', '.');
+    git(at.dir, 'commit', '-q', '-m', 'both files');
+    git(at.dir, 'update-ref', 'refs/remotes/origin/feat/x', 'HEAD');
+    refuses(await run(at), /\*Default branch\* in .* is feat\/x, but that of origin is main/);
+    git(at.dir, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+    refuses(await run(at), /git remote set-head origin --auto/);
+    assert.ok(!fs.existsSync(path.join(at.dir, 'built.txt')));
+    await leavesNothing(at, 0);
   });
 
   test('each mistake in the config names the field', async (t) => {
