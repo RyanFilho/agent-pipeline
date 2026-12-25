@@ -216,6 +216,7 @@ PASS loading
 FAIL sideways scroll: /orders, webkit, phone (+2 more)
 PASS accessibility, 4 below serious
 WARN already on main: /orders color-contrast (+3 more)
+PASS speed /: score 91 -> 90, LCP 1.8s -> 1.9s, TBT 40ms -> 50ms
 Report: .ui-check/20261225101530-3fa9c1/report.json
 ```
 
@@ -234,19 +235,20 @@ A page fails when it throws an error that nothing catches, answers with a status
 
 | Field | Default | Meaning |
 |---|---|---|
-| `install` | none | a command, such as `npm ci`, that installs the packages in a fresh checkout. It runs only for the [comparison with the default branch](#ui-check-base), never in your own folder |
+| `install` | none | a command, such as `npm ci`, that installs the packages in a fresh checkout. It runs only for the [comparison with the default branch](#ui-check-base) and for [speed](#ui-check-speed), never in your own folder |
 | `build` | none | a command, run once before serving |
 | `serve` | required | the command that starts the app and keeps running. `{port}` in it is replaced by a free port, which is also in the environment variable `PORT` |
 | `url` | `http://localhost:{port}` | the base URL. Its host must be `localhost` or `127.0.0.1`, and its port `{port}` |
 | `ready` | `/` | the path that answers with a status below 400 once the app is up |
 | `readySeconds` | `120` | how long to wait for that |
-| `timeoutMinutes` | `15` | the limit for the whole run, with the comparison and without the install of the browsers |
+| `timeoutMinutes` | `15` | the limit for the whole run, with the comparison and [speed](#ui-check-speed), and without the install of the browsers |
 | `pages` | required | the paths to open, each starting with one `/` |
 | `browsers` | all three | any of `chromium`, `firefox`, `webkit` |
 | `sizes` | `{"phone": [390, 844], "desktop": [1440, 900]}` | names, each with a width and a height |
 | `accessibility` | `{"failOn": "serious", "ignore": []}` | what fails the [accessibility check](#ui-check-accessibility) |
 | `signIn` | none | how to [sign in](#ui-check-sign-in) for the pages that need it |
 | `tests` | none | a command that runs [the project's own tests](#ui-check-own-tests) against the app |
+| `speed` | none | turns on the [speed comparison](#ui-check-speed). `{}` takes its defaults: `{"pages": [<the first entry of pages>], "runs": 5, "warnAt": 10}` |
 
 <a id="ui-check-base"></a>
 
@@ -293,9 +295,21 @@ The folder is removed at the end, so each comparison installs and builds again.
 
 **The project's own tests.** `tests` runs once after the pages, while the app is up, with the app's address in the environment variable `BASE_URL`. An exit code other than 0 fails the check. Its output is in `tests.log` in the report folder. The tests use the project's own Playwright, if they need one, so install its browsers yourself.
 
+<a id="ui-check-speed"></a>
+
+**Speed.** With `speed` in the config, the script measures last whether your branch loads slower than the commit where it left the default branch. It serves both, and [Lighthouse](https://github.com/GoogleChrome/lighthouse) loads each page of `speed.pages` in turns, base then branch, `speed.runs` times each, in the Chromium of the check and as on a mid-range phone. One line per page shows the medians of both sides: the performance score from 0 to 100, the largest contentful paint (LCP) and the total blocking time (TBT). It starts with `WARN` when the score fell by `speed.warnAt` points or more. The report has every load.
+
+- **It only warns.** The numbers depend on the machine and on what else it does, so they are a hint and not a limit. Speed never changes the first line or the exit code.
+- **The time it adds:** about a minute per page with the default ten loads, more for a slow page, and with it `install` and `build` for the base, unless a failed page needed that already. It counts against `timeoutMinutes`, so raise that for many pages.
+- **One run at a time measures** on a machine, for all projects and worktrees of your account, because two would slow each other down. The others wait and say so, and that counts against their `timeoutMinutes` too.
+- **When it cannot measure**, the line is `WARN speed: not measured: <why>`: without `install`, for example, or when the base cannot be served, does not have the page, or the time is up. Both apps run at the same time, so one that also needs a second, fixed port cannot be measured.
+- Lighthouse 13 needs Node 22.19 or later. The other checks run on Node 20 too.
+- A `signedIn` page cannot be in `speed.pages`. When the first entry of `pages` is one, name others there.
+- An app that answers unknown addresses with status 200 hides that the base does not have a page: its "not found" page is then measured in its place.
+
 **New commands need your yes.** The script runs `install`, `build`, `serve` and `tests` only when they are the same as in the copy of the config on `origin/<default branch>`, so a branch cannot bring commands of its own. The same goes for the environment variables that `signIn` names, because their values are typed into the branch's pages. The *Default branch* in the settings must also be the one your clone records for `origin`; if the clone records none, `git remote set-head origin --auto` sets it. When a command or a variable differs, the script names it and runs nothing, unless it gets `--new-commands`. The skill shows you what differs and asks first. That is also the case the first time, before the config is merged. What a command calls, such as a script in `package.json`, is not compared.
 
-**The browsers** are installed by the first run, in `~/.agent-pipeline/ui-check/`, at versions the plugin pins. They take several hundred MB, about 900 on Windows. The folder that Playwright shares between projects is not used. A plugin update can pin a new version, which gets a folder of its own; you can delete the older `tools-…` folders. On Linux, a browser may need system libraries: the error then says which.
+**The browsers** are installed by the first run, in `~/.agent-pipeline/ui-check/`, at versions the plugin pins. With the other tools they take several hundred MB, about 1 GB on Windows. The folder that Playwright shares between projects is not used. A plugin update can pin a new version, which gets a folder of its own; you can delete the older `tools-…` folders. On Linux, a browser may need system libraries: the error then says which.
 
 | Exit code | Meaning |
 |---|---|
@@ -428,7 +442,7 @@ sequenceDiagram
 - A GitHub repository, with the [`gh` CLI](https://cli.github.com) signed in. Version 2.94 or later is recommended: it reads and sets blockers and sub-issues directly. With an older one the skills fall back to `gh api`, which gives the same result in more calls, except that a blocker labelled `verify-after-deploy` still holds back the issues it blocks.
 - **The Claude desktop app** for the automatic part: `/agent-pipeline:drive` starts the plan and implement lanes with the app's session tools. In a plain terminal, the lead tells you what to run: `/agent-pipeline:plan <n>` with you in the session, then, for each ready issue, `/agent-pipeline:implement <n> claim <id>` in a session and git worktree of its own. The lead claims the issue first and fills in the `<id>`. Paste the developer's report back to the lead, and the lead's messages to the developer. If you only run `drive` again, it reads the PR: once the checks have finished green it goes on to the danger check and review, and otherwise it lists the issue as waiting on the developer. An issue you never start stays claimed until you tell the lead to release it.
 - On Windows, Git Bash, which comes with [Git for Windows](https://git-scm.com/downloads/win): the pipeline's commands are written for Bash.
-- Node.js, for the plugin's hooks (the commit guard, and the approval of its claim, danger check, body check, UI gate and UI check scripts) and its scripts. The [UI check](#ui-check) needs Node 20 or later, and npm.
+- Node.js, for the plugin's hooks (the commit guard, and the approval of its claim, danger check, body check, UI gate and UI check scripts) and its scripts. The [UI check](#ui-check) needs Node 20 or later (22.19 for its [speed comparison](#ui-check-speed)), and npm.
 - Every pipeline session must use the same permission mode, or messages between sessions are not delivered.
 - Run `drive` at high effort: a session cannot start a lane above its own effort.
 
@@ -459,7 +473,7 @@ agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, cons
 hooks/            hooks.json, guard-commit.mjs, allow-scripts.mjs
 scripts/          danger-check.mjs, claim.mjs, body-check.mjs, ui-gate.mjs, ui-check.mjs, merge-settings.mjs, split-claude-md.mjs,
                   and path-rules.mjs, which danger-check.mjs and ui-gate.mjs share
-scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, sign-in.mjs, pages.mjs, base.mjs, compare.mjs,
+scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, sign-in.mjs, pages.mjs, base.mjs, compare.mjs, speed.mjs,
                   and the pinned versions in tools/
 tests/            for the scripts, the hooks and the permission rules: node --test tests/
 templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,

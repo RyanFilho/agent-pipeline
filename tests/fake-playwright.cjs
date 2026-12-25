@@ -2,7 +2,8 @@
 // markers in its text: `error:<message>`, `wide:<pixels>`, `hangs` and `axe:<rule>=<impact>,...`.
 // A sign-in posts what was filled in, and the session is the cookie that the answer sets. FAKE_LOG gets
 // one line for each browser that starts and ends, and for each screenshot. The file is also the
-// stand-in for @axe-core/playwright.
+// stand-in for @axe-core/playwright, and for Lighthouse: that takes its numbers from
+// `speed:<score>/<lcp>/<tbt>,...`, one entry per load, and acts on `noscore` and `stray`.
 const fs = require('node:fs');
 
 const log = (line) => fs.appendFileSync(process.env.FAKE_LOG, `${line}\n`);
@@ -70,4 +71,21 @@ class AxeBuilder {
   }
 }
 
-module.exports = { AxeBuilder, chromium: browser('chromium'), firefox: browser('firefox'), webkit: browser('webkit') };
+const loads = {};
+const lighthouse = async (url, { port, onlyCategories }) => {
+  const { port: app, pathname } = new URL(url);
+  log(`speed ${app} ${pathname} ${process.pid} ${onlyCategories}`);
+  const response = await fetch(url);
+  const text = await response.text();
+  if (!response.ok) return { lhr: { runtimeError: { code: 'ERRORED_DOCUMENT_REQUEST', message: `The page did not load. (Status code: ${response.status})` } } };
+  if (text.includes('stray')) { setTimeout(() => { throw new Error('a stray error'); }); await new Promise(() => {}); }
+  await new Promise((resolve) => { setTimeout(resolve, Number(process.env.FAKE_SPEED_MS ?? 0)); });
+  loads[url] = (loads[url] ?? 0) + 1;
+  const all = (text.match(/speed:(\S+)/)?.[1] ?? '100/800/0').split(',');
+  const [score, lcp, tbt] = all[(loads[url] - 1) % all.length].split('/').map(Number);
+  log(`measured ${process.pid} ${Boolean(port)}`);
+  return { lhr: { categories: { performance: { score: text.includes('noscore') ? null : score / 100 } },
+    audits: { 'largest-contentful-paint': { numericValue: lcp }, 'total-blocking-time': { numericValue: tbt } } } };
+};
+
+module.exports = Object.assign(lighthouse, { AxeBuilder, chromium: browser('chromium'), firefox: browser('firefox'), webkit: browser('webkit') });

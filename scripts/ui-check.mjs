@@ -2,7 +2,8 @@
 // Builds and serves a web app, opens its pages in Chromium, Firefox and WebKit at each size, and
 // says in a few lines whether they load without errors, sideways scrolling and accessibility problems.
 // Then it runs the project's own tests against the app, if the config names them. When a page failed,
-// it looks at the same pages on the default branch, and only warns about what fails there too.
+// it looks at the same pages on the default branch, and only warns about what fails there too. Last, if
+// the config has `speed`, it measures whether the branch loads slower than the default branch.
 //
 //   node ui-check.mjs [--new-commands]
 //
@@ -15,10 +16,12 @@
 //   FAIL sideways scroll: /orders, webkit, phone (+2 more)
 //   FAIL accessibility: image-alt, /orders, chromium, phone (+4 more), 2 below serious
 //   WARN already on main: /orders color-contrast (+3 more)
+//   PASS speed /: score 91 -> 90, LCP 1.8s -> 1.9s, TBT 40ms -> 50ms
 //   Report: .ui-check/<run>/report.json
 //
 // `base not compared: <why>` stands in place of the WARN line when the default branch could not be
-// looked at. Then every failure counts.
+// looked at. Then every failure counts. A speed line starts with WARN when the branch is slower, or is
+// `WARN speed: not measured: <why>`. Speed never changes the first line or the exit code.
 //
 // ui-gate.mjs reads the first line, so its form is exact. It ends in ` with uncommitted changes`
 // when the files were not those of the commit.
@@ -36,7 +39,8 @@ import { knownOnBase } from './ui-check/compare.mjs';
 import { listedIn, readConfig, refuseNewCommands } from './ui-check/config.mjs';
 import { CHECKS, checkPages } from './ui-check/pages.mjs';
 import { takeSecrets } from './ui-check/sign-in.mjs';
-import { checkNode, loadTools } from './ui-check/tools.mjs';
+import { measureSpeed, speedLine, takeTurn } from './ui-check/speed.mjs';
+import { checkNode, checkNodeForSpeed, loadTools } from './ui-check/tools.mjs';
 
 const REPORTS = '.ui-check';
 const CLEAN_UP_MS = 12000;
@@ -83,36 +87,85 @@ const warning = (results, branch) => {
   return first ? [`WARN already on ${branch}: ${printable(first)}${more.length ? ` (+${more.length} more)` : ''}`] : [];
 };
 
-// Opens the failed pages on the merge base, and moves what fails there too from `problems` to
-// `known`. Gives the lines for the summary. Whatever goes wrong here, the failures stay.
-const compareWithBase = async (run, results, { config, env, sha, ...tools }) => {
-  // The time limit ends this part alone, and the end of the run ends it too.
+// Does a part of the run that may fail alone. The time limit and a stray error end only this part, and
+// the end of the run ends it too.
+const alone = async (run, work) => {
   const own = new AbortController();
   const part = { ...run, signal: own.signal, stop: (why) => own.abort(new Error(why)) };
   run.signal.addEventListener('abort', () => own.abort(run.signal.reason));
   const cut = new Promise((_, reject) => { own.signal.addEventListener('abort', () => reject(own.signal.reason)); });
   run.atLimit = part.stop;
+  run.atCrash = part.stop;
+  try {
+    return await Promise.race([work(part), cut]);
+  } catch (error) {
+    run.signal.throwIfAborted();
+    // What is left of it starts nothing more.
+    part.stop('this part has ended');
+    throw error;
+  }
+};
+
+const firstLine = (error) => printable(error.message.split('\n')[0]);
+
+// Opens the failed pages on the merge base, and moves what fails there too from `problems` to
+// `known`. Gives the lines for the summary, and the base as `served` or the `error` that kept it from
+// being compared. Whatever goes wrong here, the failures stay.
+const compareWithBase = async (run, results, { config, env, sha, ...tools }) => {
   const failed = results.filter(({ problems }) => problems.length);
   const isSameView = (a) => (b) => ['page', 'signedIn', 'browser', 'size'].every((name) => a[name] === b[name]);
-  const look = async () => {
-    const { branch, commit, cwd, base, server } = await serveBase(part, { config, env, sha });
-    const onBase = await checkPages(part, { ...tools, config, base, server, only: (view) => failed.some(isSameView(view)) });
-    return { branch, commit, onBase, isListed: listedIn(cwd) };
+  const look = async (part) => {
+    const served = await serveBase(part, { config, env, sha });
+    const { base, server } = served;
+    return { served, onBase: await checkPages(part, { ...tools, config, base, server, only: (view) => failed.some(isSameView(view)) }) };
   };
   try {
-    const { branch, commit, onBase, isListed } = await Promise.race([look(), cut]);
+    const { served, onBase } = await alone(run, look);
+    const isListed = listedIn(served.cwd);
     for (const result of failed) {
       const isKnown = knownOnBase(result, onBase.find(isSameView(result)), isListed({ path: result.page, signedIn: result.signedIn }));
       result.known = result.problems.filter(isKnown);
       result.problems = result.problems.filter((problem) => !isKnown(problem));
     }
-    return { report: { commit }, lines: warning(failed, branch) };
+    return { served, report: { commit: served.commit }, lines: warning(failed, served.branch) };
   } catch (error) {
     run.signal.throwIfAborted();
-    // What is left of it starts nothing more.
-    part.stop('the comparison has ended');
-    return { report: { notCompared: error.message }, lines: [`base not compared: ${printable(error.message.split('\n')[0])}`] };
+    return { error, report: { notCompared: error.message }, lines: [`base not compared: ${firstLine(error)}`] };
   }
+};
+
+// Measures the merge base against the branch. Whatever goes wrong here is a line of the summary, and
+// no more. `compared` is what the comparison above gave, if there was one: then the base is up already.
+const compareSpeed = async (run, { config, env, sha, changed, branchApp, compared, playwright, loadLighthouse }) => {
+  const done = [];
+  let commit;
+  let error;
+  try {
+    await alone(run, async (part) => {
+      checkNodeForSpeed();
+      if (compared?.error) throw compared.error;
+      const lighthouse = await loadLighthouse();
+      const served = compared?.served ?? await serveBase(part, { config, env, sha });
+      ({ commit } = served);
+      // The comparison stopped the branch's app.
+      const sides = { base: served, branch: compared ? await serveApp(part, config, env) : branchApp };
+      const leave = await takeTurn(part);
+      try { await measureSpeed(part, { playwright, lighthouse, sides, speed: config.speed, done }); } finally { leave(); }
+      if (head() !== sha || (!changed && isChanged())) {
+        done.length = 0;
+        throw new Error('the files changed during the measurement');
+      }
+    });
+  } catch (caught) {
+    run.signal.throwIfAborted();
+    error = caught;
+  }
+  const why = [...done.filter(({ notMeasured }) => notMeasured).map(({ notMeasured }) => new Error(notMeasured)), ...(error ? [error] : [])];
+  return {
+    report: { commit, pages: done, ...(error && { notMeasured: error.message }) },
+    lines: [...done.filter(({ notMeasured }) => !notMeasured).map((entry) => speedLine({ ...entry, page: printable(entry.page) })),
+      ...why.map((reason) => `WARN speed: not measured: ${firstLine(reason)}`)],
+  };
 };
 
 // The project's own tests, against the app that is up. Their output goes in the report folder.
@@ -147,7 +200,7 @@ const check = async (run, args) => {
   if (!args.length) refuseNewCommands(config);
   run.secrets = takeSecrets(config);
   const env = { ...process.env };
-  const { playwright, AxeBuilder } = await loadTools(run);
+  const { playwright, AxeBuilder, loadLighthouse } = await loadTools(run);
 
   const limit = config.timeoutMinutes;
   setTimeout(() => run.atLimit(`the limit of ${limit} minutes ("timeoutMinutes") was reached`), limit * 60000);
@@ -168,14 +221,15 @@ const check = async (run, args) => {
     await server.stop();
     compared = await compareWithBase(run, results, { playwright, AxeBuilder, config, env, sha });
   }
+  const speed = config.speed && await compareSpeed(run, { config, env, sha, changed, branchApp: { base, server }, compared, playwright, loadLighthouse });
   const failed = results.some(({ problems }) => problems.length) || tests?.ok === false;
   const verdict = failed ? 'FAIL' : 'PASS';
   const report = `${folder}/report.json`;
-  fs.writeFileSync(report, `${JSON.stringify({ result: verdict, commit: sha, uncommittedChanges: changed, sizes: config.sizes, results: masked(results), ...(compared && { base: masked(compared.report) }), ...(tests && { tests }) }, null, 2)}\n`);
+  fs.writeFileSync(report, `${JSON.stringify({ result: verdict, commit: sha, uncommittedChanges: changed, sizes: config.sizes, results: masked(results), ...(compared && { base: masked(compared.report) }), ...(tests && { tests }), ...(speed && { speed: masked(speed.report) }) }, null, 2)}\n`);
   return {
     code: failed ? 2 : 0,
     text: [`UI check: ${verdict} on ${sha}${changed ? ' with uncommitted changes' : ''}`, ...summary(results, config.accessibility),
-      ...(tests ? [tests.ok ? 'PASS own tests' : `FAIL own tests: ${tests.how}, see ${tests.log}`] : []), ...(compared?.lines ?? []), `Report: ${report}`].join('\n'),
+      ...(tests ? [tests.ok ? 'PASS own tests' : `FAIL own tests: ${tests.how}, see ${tests.log}`] : []), ...(compared?.lines ?? []), ...(speed?.lines ?? []), `Report: ${report}`].join('\n'),
   };
 };
 
@@ -188,11 +242,13 @@ const run = {
   stop: (why) => controller.abort(new Error(why)),
   /** What the time limit does. */
   atLimit: (why) => run.stop(why),
+  /** What an error does that nothing caught. */
+  atCrash: (why) => run.stop(why),
   /** Runs at the end, whatever the outcome, the last one first. It gets `patience` milliseconds. */
   onEnd: (cleanUp, patience = CLEAN_UP_MS) => cleanUps.push({ cleanUp, patience }),
 };
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => run.stop(`stopped by ${signal}`));
-process.on('uncaughtException', (error) => run.stop(error?.stack ?? String(error)));
+process.on('uncaughtException', (error) => run.atCrash(error?.stack ?? String(error)));
 
 const stopped = new Promise((_, reject) => {
   run.signal.addEventListener('abort', () => reject(run.signal.reason));
