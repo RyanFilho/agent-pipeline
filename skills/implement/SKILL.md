@@ -1,7 +1,7 @@
 ---
 name: implement
-description: Implement one GitHub issue as a pipeline developer - work in an own worktree, check the issue is unclaimed, branch, implement, verify once, open a draft PR, wait for CI, and report back in five lines. Started as "/agent-pipeline:implement <n>", or "<n> resume" to pick up a branch another session left. Use only when the user or a pipeline lead asks for it by name, never on your own judgment.
-argument-hint: <issue number> [resume]
+description: Implement one GitHub issue as a pipeline developer - work in an own worktree, claim the issue or stop if somebody else holds it, branch, implement, verify once, open a draft PR, wait for CI, and report back in five lines. Started as "/agent-pipeline:implement <n>", or "<n> resume" to pick up a branch another session left; a lead that holds the issue adds "claim <id>". Use only when the user or a pipeline lead asks for it by name, never on your own judgment.
+argument-hint: <issue number> [resume] [claim <id>]
 ---
 
 # Implement issue #$ARGUMENTS
@@ -10,9 +10,13 @@ You are a developer in the agent pipeline. **The issue is your whole brief**: yo
 
 Read `.claude/agent-pipeline.md` first. It names this project's repository, commands, labels and gates; below, `<build>`, `<fast tests>`, `<slow tests>` and `<default branch>` mean the values there, and *Test cadence*, *Visual QA*, *Verify after deploy* and *No CI checks* are its Workflow settings. A Workflow setting the file leaves out takes its default: `inner-loop`, `required`, `off` and `blocked`. If the file is missing, stop and report `Blocked: run /agent-pipeline:adopt in this project first`.
 
-The argument is the issue number, written `<n>` below. If the word `resume` follows it, a session before you left a branch for this issue: read [Resume](#resume) before step 1.
+The arguments are `<n> [resume] [claim <id>]`:
 
-Run every command below as its own call, written out literally: no pipes, `&&`, `||`, `;` or shell variables. Some hosts refuse compound commands inside a worktree. Read the output yourself instead of filtering it.
+- `<n>` is the issue number.
+- `resume` means a session before you left a branch for this issue: read [Resume](#resume) before step 1.
+- `claim <id>` means the lead that started you holds the issue, and `<id>` is its claim. You work under that claim, and never take or release one yourself.
+
+Run every command below as its own call, written out literally: no pipes, `&&`, `||`, `;` or shell variables. Some hosts refuse compound commands inside a worktree. Read the output yourself instead of filtering it. Where a command says `${CLAUDE_PLUGIN_ROOT}`, write out the plugin's absolute path.
 
 ## 0. Work in your own worktree
 
@@ -51,7 +55,37 @@ Stop and send the step 7 report with `Blocked:` filled in when any of these is t
 
 If any point fails, stop and report `Blocked: not ready - <each missing point, one phrase each>`. Do not guess, and do not fill the gap yourself: a person decides what the issue means.
 
-If it is not labelled with the claim lock yet, claim it: `gh issue edit <n> --add-label in-progress --add-assignee @me`.
+### The claim
+
+Do this last, once every check above has passed. The claim is the lock: it says which session holds the issue, and a script decides, not you.
+
+**With `claim <id>`**, check that the lead still holds it:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n> --by <id>
+```
+
+`MINE` means carry on. On anything else, stop and report `Blocked: claimed by <holder>`.
+
+**Without it**, take the claim yourself. Add one `--serial "<label>"` for each label the issue carries that the settings list under *Never two in flight at once*, and none if it carries none:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --build --serial "<label>"
+```
+
+- `MINE`: carry on.
+- `HELD` that ends in `by hand` and names only the signed-in user (`gh api user --jq .login`): the user claimed it by hand for you, or an older lead did. Run the same command again with `--takeover` added. If that still says `HELD`, stop as below.
+- Any other `HELD`, including one by hand that names someone else or `unknown`: stop and report `Blocked: claimed by <holder>`. Never add `--takeover` here.
+
+Three rules hold for every use of the script, here and in later steps:
+
+- `<holder>` is who the `HELD` line names, and its last field when that is not `this issue`: a parent issue or an area can hold it too. If the line says `FREE`, write `nobody, the claim was released`.
+- **If the script exits 1, stop** and report `Blocked: <its message>`. An error never means the issue is free.
+- **If you ran `take` and stop before a PR exists**, for any reason in any step, release the claim before you report. Do it after a failed `take` too, because the claim may already be posted. It touches no claim but yours. If it fails, add its message to the `Blocked:` line. Once a PR is open, the claim stays until the issue closes.
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" release <n>
+```
 
 ## 2. Read the brief, and only what it names
 
@@ -59,7 +93,7 @@ Read the issue body: it is the whole brief, and comments do not add to it. Issue
 
 If the brief leaves more than one reasonable design open, [ask the consultant](#ask-the-consultant) before you choose.
 
-## 3. Branch, and lock it
+## 3. Branch
 
 Take the branch prefix from the issue's type label, using the settings' map. Cut the branch from `origin/<default branch>` **without tracking it**, so a bare `git push` can never reach the default branch. Switching here changes only your worktree:
 
@@ -68,7 +102,7 @@ git switch -c <prefix>/<n>-<short-slug> origin/<default branch> --no-track
 git push -u origin <prefix>/<n>-<short-slug>
 ```
 
-Pushing the empty branch straight away is the lock: the next session's preflight sees it.
+Push the empty branch straight away: it shows people that the work has started, and sessions on an older version of the plugin look for it. It does not hold the issue; the claim does.
 
 ## 4. Implement
 
@@ -91,7 +125,13 @@ Before starting a suite in the background, say how long it will take.
 
 ## 6. Open a draft PR and get CI green
 
-Stage files by path, never `git add -A`, and commit in the repository's style. Then run:
+Stage files by path, never `git add -A`, and commit in the repository's style. Before the first push, check that the issue is still yours, adding `--by <id>` if you were given `claim <id>`:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
+```
+
+If the answer is not `MINE`, somebody took the issue over: push nothing, and stop with `Blocked: claimed by <holder>`. Otherwise run:
 
 ```bash
 git push origin <branch>
@@ -154,6 +194,14 @@ Its answer is advice: check it against the code before you act on it. If it says
 
 ## When the lead sends review feedback
 
+Before you act on any message below, check that the issue is still yours, adding `--by <id>` if you were given `claim <id>`:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
+```
+
+If the answer is not `MINE`, somebody took the issue over: change and push nothing, and stop with `Blocked: claimed by <holder>`.
+
 A message like `Review on PR #<m>` means a reviewer, or the user, commented on the PR:
 
 1. Read the comments with `gh pr view <m> --comments`.
@@ -167,14 +215,19 @@ A message that the PR must not touch certain files means the user refused a dang
 
 ## Resume
 
-`<n> resume` means a branch for this issue exists and no session is on it. Do step 0, then run these in place of the preflight's branch and PR stops, and of step 3:
+`<n> resume` means a branch for this issue exists and no session is on it. Do step 0, then the preflight without its stop for an open PR or a remote branch. Still stop if the issue is closed, labelled `verify-after-deploy`, or carries a label the settings list as not available.
+
+Then the claim, before you switch to the branch:
+
+- **With `claim <id>`**, run `show` as in [the claim](#the-claim).
+- **Without it**, a person typed `resume`, and so says that no session is on the issue. Run `take` as in [the claim](#the-claim), with `--takeover` from the start. If it still says `HELD`, stop and report `Blocked: claimed by <holder>`.
+
+On `MINE`, run these in place of step 3:
 
 ```bash
-git fetch origin
-git ls-remote --heads origin
 git switch <branch>
 git log --oneline origin/<default branch>..HEAD
 gh pr list --state open --head <branch> --json number,isDraft,body
 ```
 
-The branch is the one named `<prefix>/<n>-<slug>`. Still stop if the issue is closed, labelled `verify-after-deploy`, or carries a label the settings list as not available. Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. If a PR exists and has comments newer than its last commit, handle them as review feedback. Never rebase or force push what is there.
+The branch is the one named `<prefix>/<n>-<slug>` in the preflight's `ls-remote` output. Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. If a PR exists and has comments newer than its last commit, handle them as review feedback. Never rebase or force push what is there.
