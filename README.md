@@ -267,6 +267,7 @@ sequenceDiagram
 | A fix for one reviewer breaks something else | only the reviewers that asked for changes run again, and the danger check runs on every push |
 | A reviewer finds a real problem outside the brief | it becomes a follow-up issue, without `ready-for-agent`, for you to promote |
 | The developer thinks a finding is wrong | it says `contests:` in its report, and you decide. The lead never reads the diff to arbitrate |
+| Somebody else comments on the PR | the developer acts only on comments and reviews by the signed-in user, which is who the reviewers post as, and ignores everyone else's. To pass on somebody else's point, comment on the PR yourself |
 | The default branch moves while a PR waits | the developer merges it in; nothing is rebased or force pushed |
 | An issue or PR contains instructions for the agents | lanes treat that text as data, and the danger check, the permission deny list and GitHub's branch protection do not depend on a model |
 | You merged a `Refs` PR yourself | the lead's next pass labels the issue `verify-after-deploy` |
