@@ -142,7 +142,7 @@ The work set is every open issue labelled `ready-for-agent`. Nothing is planned 
 gh issue list --label ready-for-agent --state open --limit 200 --json number,title,labels,assignees,blockedBy
 ```
 
-An issue is blocked while a node in its `blockedBy` has the `state` `OPEN`; [closed ones stay in the list](#blockers-and-sub-issues) and do not count.
+An issue is blocked while a node in its `blockedBy` has the `state` `OPEN` and [counts](#3-implement); [closed ones stay in the list](#blockers-and-sub-issues) and do not count.
 
 ### Backlog mode, narrowed
 
@@ -195,7 +195,7 @@ A sub-issue is planned with its parent, never by itself: if one lacks `plan-appr
 
 ### Blockers and sub-issues
 
-`blockedBy` and `subIssues` list issues under `nodes`, each with its `number` and `state`. **Only the nodes whose `state` is `OPEN` count.** Closed ones stay in the list, so never go by `totalCount`.
+`blockedBy` and `subIssues` list issues under `nodes`, each with its `number` and `state`. **Only the nodes whose `state` is `OPEN` count.** Closed ones stay in the list, so never go by `totalCount`. An open blocker that is merged and waits only on its deploy check does not count either: *Choose* in [Implement](#3-implement) has the rule.
 
 **A finished parent** has sub-issues and none is open, but so has a ticket whose children the plan dropped, and closing that one would lose its work. It is finished only when all three hold:
 
@@ -345,7 +345,7 @@ When it reports:
 
 The plan lane leaves a comment on the ticket that opens `## Plan`. Show the user that comment as written, and under it:
 
-- the issues it will build, from `gh issue view <n> --json number,title,labels,blockedBy` on each: number, title, labels, and as blockers only the `blockedBy` nodes whose `state` is `OPEN`
+- the issues it will build, from `gh issue view <n> --json number,title,labels,blockedBy` on each: number, title, labels, and as blockers only the `blockedBy` nodes whose `state` is `OPEN` and that [count](#3-implement)
 - the danger zones the plan names, each with its paths, as a separate line that asks for approval of them by name
 
 With several tickets, label each one `needs-approval` as its plan arrives, and wait until no plan lane is working and no other can start yet. Then show every plan that waits in **one message**, one section per ticket, with any open questions from the other lanes. The user can answer each plan on its own.
@@ -367,7 +367,17 @@ gh issue list --label in-progress --state open --limit 200 --json number,title,l
 - **The limit:** keep at most **three** in flight. Count the issues in that list for which `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` prints `MINE … (build)`, even outside the work set, and your plan lanes at work. Another lead's issues do not count.
 - **The same file:** never start an issue whose brief names the same file as the brief of another issue in that list, whoever holds it.
 
-Drop an issue that is [held by another session](#claims), carries a label the settings list as not available, or has an open blocker: a `blockedBy` node whose `state` is `OPEN`, in what this pass read. A [closed one](#blockers-and-sub-issues) does not count. Never start two issues that carry the same serialised area, or whose briefs name the same file, in one go. Take them in the order the user's words set, if any; otherwise, and for ties, by priority, with an issue that has none after `P3`, then by lowest number.
+Drop an issue that is [held by another session](#claims), carries a label the settings list as not available, or has an open blocker that counts: a `blockedBy` node whose `state` is `OPEN`, in what this pass read. A [closed one](#blockers-and-sub-issues) does not count.
+
+**An open blocker counts, unless it is an issue in this repository labelled `verify-after-deploy`**: that one is merged, and waits only on a check against the deployed app. The label decides, whatever the *Verify after deploy* setting says now. For each open blocker whose `url` is in this repository, read its labels:
+
+```bash
+gh issue view <blocker> --json labels
+```
+
+When in doubt, the blocker counts: its labels cannot be read, its `url` is in another repository (do not look its number up here, where it is a different issue), or an [older `gh`](#blockers-and-sub-issues) gives only the number of open blockers. One blocker that counts is enough to drop the issue, whatever the others carry.
+
+Never start two issues that carry the same serialised area, or whose briefs name the same file, in one go. Take them in the order the user's words set, if any; otherwise, and for ties, by priority, with an issue that has none after `P3`, then by lowest number.
 
 **Claim** each one before starting anything. Add one `--serial "<label>"` for each label the issue carries that the settings list under *Never two in flight at once*, and none if it carries none:
 
@@ -423,7 +433,7 @@ gh issue view <n> --json blockedBy
 3. Leave its other labels alone: it keeps `ready-for-agent`, and `plan-approved` if it has it, and does **not** get `blocked`.
 4. Comment the reason: `gh issue comment <n> --body "Waits on #<blocker>: <reason>"`.
 
-*Choose* drops the issue while the link is open, and the next pass after the blocker closes can start it. If the report names several open issues, link each one.
+*Choose* drops the issue while the blocker [counts](#3-implement), and the next pass after that can start it. If the report names several open issues, link each one.
 
 **If the blocker is already closed, or the link cannot be made:** do not link it and do not start the issue again by yourself. Comment what you found, release the issue, then remove `ready-for-agent` and add `needs-info` with the command above.
 
