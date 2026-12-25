@@ -150,4 +150,4 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
 
    Use `PLAN BLOCKED` when the ticket cannot be planned at all: it is already built, it is not this repository's, or it has no request in it.
 
-**When the lead writes back.** `Answers on #<n>` means the user's answers are in a new comment: read it and carry on from point 3. `Feedback on #<n>` means the user wants the plan changed: read the newest comment, revise the bodies, close any child the new plan drops (`gh issue close <c> --reason "not planned"`), post a new `## Plan` comment, and report again.
+**When the lead writes back.** `Answers on #<n>` means the user's answers are in a new comment: read it and carry on from point 3. If your last report was `PLAN BLOCKED`, start again from point 1 instead, because the ticket itself may have changed. `Feedback on #<n>` means the user wants the plan changed: read the newest comment, revise the bodies, close any child the new plan drops (`gh issue close <c> --reason "not planned"`), post a new `## Plan` comment, and report again.

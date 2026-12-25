@@ -123,7 +123,7 @@ It asks you for six things, batched, each with a recommended answer. Everything 
 | Stop | When | Marked on the issue as |
 |---|---|---|
 | **Plan approval** | the plan lane has filed the briefs (ticket mode only) | `needs-approval` |
-| **Open question** | a lane needs a product or design decision only a person can make | `needs-info` |
+| **Open question** | a lane needs a product or design decision only a person can make, or a ticket cannot be planned as it stands: it is already built, not this repository's, or has no request in it | `needs-info` |
 | **Danger zone** | a PR touches a zone you have not approved for that issue | `needs-approval` |
 | **No convergence** | the same reviewer asks for changes twice, a brief is `not ready` twice, CI stays red after two attempts, or the developer contests a finding | `needs-info` |
 | **Unclear request** | your words could mean existing issues or something new to build | nothing: there is no issue yet |
@@ -242,6 +242,7 @@ sequenceDiagram
 | Your words could be a filter or an idea (`blocked tickets`) | the lead asks which one you mean before it files anything |
 | The plan needs several issues | the ticket becomes the parent, and the lead drives its sub-issues under the same limits as the backlog |
 | You are away at a stop | the issue carries `needs-approval` or `needs-info`; running `drive` again asks again |
+| A ticket cannot be planned | the lead comments `Plan blocked: <reason>`, releases the claim, labels it `needs-info` and asks you, while the other tickets carry on. It is planned again only after you answer, somebody comments on the ticket, or `needs-info` is removed. An edit to the body alone is not noticed |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
 | The developer finds the brief is not ready | it goes back through plan and approval once; a second time is a stop |
 | The developer finds that the issue waits on another open issue in the repository | the lead links it as a GitHub blocked-by link, releases the claim and keeps `ready-for-agent`. The first pass after the blocker closes can start it again; if the developer left a branch, that takes `take over #<n>`. If the named issue is already closed, it gets `needs-info` instead |
