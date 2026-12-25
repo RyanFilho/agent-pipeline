@@ -24,7 +24,7 @@ If the arguments end with the word `lane`, follow [Lane mode](#lane-mode): `/age
 
 Anything larger than a couple of files gets a spec in the specs folder before it gets issues: the goal, the design you settled on, what you rejected and why, and the open risks. Use the glossary's terms. If a decision is hard to reverse, surprising without context and the result of a real trade-off, record it as an ADR too.
 
-Commit the spec on a `docs/` branch and open a PR, or leave it for the user to review, whichever they prefer. Ask. Developers are cut from the default branch, so an issue that links the spec gets `ready-for-agent` only once the spec is merged there.
+Commit the spec on a `docs/` branch and open a PR, or leave it for the user to review, whichever they prefer. Ask. Developers are cut from the default branch, so an issue that links the spec gets `ready-for-agent` only once the spec is merged there. Until then it gets `needs-info`, with the spec's PR named as what is missing; after the merge, `/agent-pipeline:plan <n>` makes it ready.
 
 ## 3. Slice it into issues
 
@@ -73,7 +73,16 @@ gh api repos/<owner>/<repo>/issues/<parent>/sub_issues -X POST -F sub_issue_id=<
 
 If the host has no dependencies at all, and so refuses that call too, write `Blocked by #<n>` at the top of the body instead, and tell the user the lead will not see it.
 
-Label each issue that meets every point in step 3 with `ready-for-agent`. Label the rest `needs-info` and say what is missing.
+Label each issue that meets every point in step 3 with `ready-for-agent`, unless it waits for its spec to be merged (step 2). Label the rest `needs-info` and say what is missing.
+
+**Every child of a parent also gets `plan-approved`**, the `needs-info` ones included: the user has just approved the table, and `/agent-pipeline:drive <parent>` asks for that approval again if even one child lacks the label. Add both labels in one command, never `plan-approved` first: `drive` builds an issue on `plan-approved` alone, so a child with neither of the other two would be started. For each child, run the one that applies:
+
+```bash
+gh issue edit <child> --add-label plan-approved --add-label ready-for-agent
+gh issue edit <child> --add-label plan-approved --add-label needs-info
+```
+
+**The parent never gets `plan-approved`**: `drive` would take it for a brief, and would not close it when its children are done.
 
 ## 5. Hand over
 
@@ -107,10 +116,9 @@ Then, for each number you hold:
 4. If only the user can answer, ask them, batched across all the issues.
 5. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
 6. If it is too big, split it. `<n>` stays open as the parent, so never close it:
-   - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `ready-for-agent` yet.
-   - Add `--label plan-approved` to every child: the user has just approved the table, and `/agent-pipeline:drive <n>` would otherwise ask for the same approval again.
+   - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `plan-approved`, `ready-for-agent` or `needs-info` yet.
    - Remove `ready-for-agent` from `<n>`, and `plan-approved`, `needs-info` and `blocked` if present: the children are what gets built, and `drive` takes an issue with either of the first two for a brief, not a parent.
-   - Release the claim, and only then label the children `ready-for-agent` or `needs-info`, as in step 4: your claim on the parent holds them too. If the release does not answer `RELEASED`, do not add `ready-for-agent`, and tell the user what it said.
+   - Release the claim, and only then label every child `plan-approved` together with `ready-for-agent` or `needs-info`, as in step 4: your claim on the parent holds them too. If the release does not answer `RELEASED`, add neither `ready-for-agent` nor `plan-approved` to the children that are ready, and tell the user what it said.
 
 ## Lane mode
 
@@ -129,7 +137,7 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
 4. **Slice** as in [step 3](#3-slice-it-into-issues).
    - One slice: the ticket itself becomes the brief. Edit its body into the project's issue-template sections, under the design, and link its blockers with `gh issue edit <n> --add-blocked-by <b>`.
    - Several: the ticket becomes the parent. Create each child with `--parent <n>` and `--blocked-by <b>`, a blocker before the issue it blocks, as in [step 4](#4-show-the-plan-then-file-it), which also has the calls for an older `gh`. Each child links `#<n>` for the design, and its text never repeats a blocker or the parent.
-   - Give every issue its labels, but **not** `ready-for-agent`: the lead adds it when the user approves.
+   - Give every issue its labels, but **neither** `ready-for-agent` **nor** `plan-approved`, whatever step 4 says: nobody has approved the plan yet, and the lead adds both when the user does.
 5. **Name the danger zones.** Run the check on every path the briefs name under *Where in the code*:
 
    ```bash
