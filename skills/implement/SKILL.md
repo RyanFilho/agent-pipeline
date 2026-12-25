@@ -280,7 +280,7 @@ git switch <branch> --ignore-other-worktrees
 git merge origin/<default branch>
 ```
 
-Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. Never rebase or force push what is there.
+Read the brief (step 2) and what the branch already holds, then carry on from the first step that is not done: step 4 if criteria are unmet, step 5 if nothing was verified, step 6 if there is no PR. With a PR, finish with [the last step](#the-last-step-when-a-pr-exists), also when no other step is left. Never rebase or force push what is there.
 
 If a PR exists, look for review feedback before you carry on. This shows when each entry was written, and the PR's commits:
 
@@ -288,4 +288,14 @@ If a PR exists, look for review feedback before you carry on. This shows when ea
 gh pr view <m> --json comments,reviews,commits
 ```
 
-Of [the feedback that counts](#whose-comments-count), take only what is newer than the PR's last commit: a comment's `createdAt`, or a review's `submittedAt`, against `committedDate` of the last entry in `commits`. If any of it asks for a change, handle it [as review feedback](#when-the-lead-sends-review-feedback). Otherwise there is no feedback to handle: carry on from the first step that is not done.
+Of [the feedback that counts](#whose-comments-count), take only what is newer than the PR's last commit: a comment's `createdAt`, or a review's `submittedAt`, against `committedDate` of the last entry in `commits`. If any of it asks for a change, handle it [as review feedback](#when-the-lead-sends-review-feedback). Otherwise there is no feedback to handle: carry on from the first step that is not done, or go to the last step below when none is left.
+
+If the comments, the reviews or the signed-in login cannot be read, push nothing, and stop with the reason on the `Blocked:` line. A push would make the merge the PR's last commit, and hide findings that nobody handled.
+
+### The last step when a PR exists
+
+Do this when the branch has an open PR that counts, and no step and no feedback is left, or once the steps that were left are done. Without it, the merge stays in your worktree and the lead gets the CI result of an old commit.
+
+1. If `git merge` brought anything in and you have not tested since, test as in point 3 of [the review feedback](#when-the-lead-sends-review-feedback). If it said `Already up to date`, the merge needs no new test.
+2. Check the claim with `show`, as in step 6. On anything but `MINE`, push nothing, and stop with `Blocked: claimed by <holder>`. On `MINE`, run the `git push` of step 6, even when the merge brought nothing in: an earlier session may have left a commit unpushed.
+3. Do not run `gh pr create`: the PR exists. Wait for CI as in step 6, then send the step 7 report.
