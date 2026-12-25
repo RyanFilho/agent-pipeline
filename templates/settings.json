@@ -24,6 +24,7 @@
       "Bash(gh pr checks *)",
       "Bash(gh pr create *)",
       "Bash(gh pr comment *)",
+      "Bash(gh pr edit * --body-file *)",
       "Bash(gh pr ready *)",
       "Bash(gh pr merge * <MERGE_METHOD>)",
       "Bash(gh run list *)",

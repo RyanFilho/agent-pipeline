@@ -33,7 +33,8 @@ Slice **vertically**: each issue delivers something observable, end to end, and 
 - [ ] its **acceptance criteria** are checkable statements, not intentions
 - [ ] **Where in the code** names the files and entry points; the developer reads those and nothing else
 - [ ] **Out of scope** says what it deliberately does not do
-- [ ] **Verify** names the tests that prove it and, when the settings' *Visual QA* is `required`, the screens and widths to check for UI work
+- [ ] **Verify** names the tests that prove it and, when the settings' *Visual QA* is `required`, the screens and widths to check for UI work; under `labelled` or `none` it names no screens or widths
+- [ ] when *Visual QA* is `labelled`: it has the label `ui-check` if [it needs one](#the-label-ui-check)
 - [ ] when the settings turn *Verify after deploy* `on`: that section holds one exact check and what it must show, only for what nothing but the deployed app can prove, and is blank otherwise
 - [ ] no design question is left open: the developer chooses only between equivalent implementations
 - [ ] it has one label from each group the settings list under *Every issue carries*; if that row is missing, a type label, an area label and a priority (`P1` to `P3`)
@@ -41,12 +42,30 @@ Slice **vertically**: each issue delivers something observable, end to end, and 
 
 Two slices that change the same file, or that carry an area the settings serialise, cannot run in parallel. Either order them with a blocker, or merge them into one slice. The exception is a file listed under the settings' *Shared files* (default `none`): two slices that share only files listed there need no blocker for it. Slices that also share another file, or a serialised area, still do.
 
+### The label `ui-check`
+
+Only when the settings' *Visual QA* is `labelled`; its default is `required`. Under any other value, skip this section, set no such label, and leave the UI check out of the plan.
+
+For each brief, run this with every path it names under *Where in the code*, each in single quotes and without the text around it, and write out the plugin's absolute path:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/ui-gate.mjs" needed --files '<path>' '<path>'
+```
+
+- `NEEDED …`: the issue gets the label.
+- `NOT NEEDED`: it gets the label only for a risk the paths cannot show, such as an API change that slows a screen. Say why in the plan.
+- Exit 1: put the message in the plan, in place of the answer. It never means `NOT NEEDED`.
+
+**A parent never gets it**: its children do, each by its own paths. On any other issue, leave a `ui-check` that is already there. If the repository has no such label, `gh` refuses it: file the issue without it, and say so in the plan or to the user.
+
 ## 4. Show the plan, then file it
 
 Show the user one table before creating anything:
 
-| # | Title | Type | Area | Priority | Blocked by |
-|---|---|---|---|---|---|
+| # | Title | Type | Area | Priority | Blocked by | UI check |
+|---|---|---|---|---|---|---|
+
+The last column is there only when *Visual QA* is `labelled`: `yes` for an issue that gets the label [`ui-check`](#the-label-ui-check), with the reason when it is not the paths, or the script's error.
 
 On their go-ahead, create each issue with the sections of the project's issue template and the labels from step 3, and link the spec. **Create a blocker before the issue it blocks**, because the link needs its number:
 
@@ -75,7 +94,7 @@ gh api repos/<owner>/<repo>/issues/<parent>/sub_issues -X POST -F sub_issue_id=<
 
 If the host has no dependencies at all, and so refuses that call too, write `Blocked by #<n>` at the top of the body instead, and tell the user the lead will not see it.
 
-**A parent with sub-issues never gets `ready-for-agent`, `plan-approved` or `needs-info`**: its sub-issues are what gets built, and with either of the first two `drive` would take it for a brief and not close it when they are done.
+**A parent with sub-issues never gets `ready-for-agent`, `plan-approved`, `needs-info` or `ui-check`**: its sub-issues are what gets built, and with either of the first two `drive` would take it for a brief and not close it when they are done.
 
 Label every other issue: `ready-for-agent` if it meets every point in step 3 and does not wait for its spec to be merged (step 2), and otherwise `needs-info`, saying what is missing.
 
@@ -122,12 +141,12 @@ Then, for each number you hold:
    gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
    ```
 
-   **If one is `open`, `<n>` is a parent**: add no label. Remove `ready-for-agent`, `plan-approved` and `needs-info` if present, release the claim, and tell the user which sub-issues are open and that those are what gets built. Then go on to the next number.
+   **If one is `open`, `<n>` is a parent**: add no label. Remove `ready-for-agent`, `plan-approved`, `needs-info` and `ui-check` if present, release the claim, and tell the user which sub-issues are open and that those are what gets built. Then go on to the next number.
 
-   With none, or only `closed` ones, it can be a brief. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
+   With none, or only `closed` ones, it can be a brief. Add the label `ui-check` if [it needs one](#the-label-ui-check), and tell the user which issues got it and why, or the script's error. When it meets every point, remove `needs-info` and `blocked` if present, release the claim, and only then add `ready-for-agent`: a developer cannot start an issue you still hold. If the release does not answer `RELEASED`, do not add the label, and tell the user what it said.
 6. If it is too big, split it. `<n>` stays open as the parent, so never close it:
    - Slice it as in step 3, show the user the table, and on their go-ahead create the children as in [step 4](#4-show-the-plan-then-file-it), with `--parent <n>`, but without `plan-approved`, `ready-for-agent` or `needs-info` yet.
-   - Remove `ready-for-agent` from `<n>`, and `plan-approved`, `needs-info` and `blocked` if present: the children are what gets built, and `drive` takes an issue with either of the first two for a brief, not a parent.
+   - Remove `ready-for-agent` from `<n>`, and `plan-approved`, `needs-info`, `blocked` and `ui-check` if present: the children are what gets built, and `drive` takes an issue with either of the first two for a brief, not a parent.
    - Release the claim, and only then label every child `plan-approved` together with `ready-for-agent` or `needs-info`, as in step 4: your claim on the parent holds them too. If the release does not answer `RELEASED`, add neither `ready-for-agent` nor `plan-approved` to the children that are ready, and tell the user what it said.
 
 ## Whose comments count
@@ -161,13 +180,14 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
    - One slice: the ticket itself becomes the brief. Edit its body into the project's issue-template sections, under the design, and link its blockers with `gh issue edit <n> --add-blocked-by <b>`.
    - Several: the ticket becomes the parent. Create each child with `--parent <n>` and `--blocked-by <b>`, a blocker before the issue it blocks, as in [step 4](#4-show-the-plan-then-file-it), which also has the calls for an older `gh`. Each child links `#<n>` for the design, and its text never repeats a blocker or the parent.
    - Give every issue its labels, but **neither** `ready-for-agent` **nor** `plan-approved`, whatever step 4 says: nobody has approved the plan yet, and the lead adds both when the user does.
+   - Those labels include [`ui-check`](#the-label-ui-check), for a ticket that is itself the brief too. If the ticket becomes a parent and carries it, remove it there.
 5. **Name the danger zones.** Run the check on every path the briefs name under *Where in the code*:
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/danger-check.mjs" --files <path> <path>
    ```
 
-   Write out the plugin's absolute path. Each `DANGER <zone>: <files>` line goes into the plan; `clear` means none. If the check fails, put its message there instead.
+   Write out the plugin's absolute path. Each `DANGER <zone>: <files>` line goes into the plan; `clear` means none. If the check fails, put its message there instead. The answers of the [`ui-check`](#the-label-ui-check) script go into the plan in the same way, its errors included.
 6. **Post the plan** as one comment on the ticket. The lead shows it to the user as written, so it must stand alone:
 
    ```markdown
@@ -181,7 +201,10 @@ Run every command as its own call, written out literally: no pipes, `&&`, `||` o
    **Assumptions:** what you chose without asking, one line each, or none
    **Rejected:** the alternative and why, or none
    **Danger zones:** <zone>: <paths>, one line each, or none
+   **UI check:** the issues with the label `ui-check`, each with the reason when it is not the paths; the script's error; or none
    ```
+
+   Leave the last line out unless *Visual QA* is `labelled`.
 
 7. **Report**, with exactly one of these lines and nothing else:
 
