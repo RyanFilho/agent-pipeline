@@ -4,6 +4,9 @@
 // an older template added and is RETIRED: a key that still has the value it was given, and a
 // permission rule. A placeholder set to an empty value drops every permission entry that uses it.
 //
+// The template holds only Bash(...) rules, which do not cover Claude Code's PowerShell tool. For each
+// one, this script adds the same rule as PowerShell(...) too. The project's own rules get no copy.
+//
 //   node merge-settings.mjs --template <settings.json> --target <.claude/settings.json>
 //        --set MERGE_METHOD=--merge --set DEFAULT_BRANCH=main
 //        --set "BUILD_COMMAND_PREFIX=npm run build" --set "TEST_COMMAND_PREFIX=npm test" [--dry-run]
@@ -57,6 +60,8 @@ const RETIRED = {
   allow: ['Bash(node *danger-check.mjs*)', 'Bash(node *claim.mjs*)'],
 };
 
+const bothTools = (rule) => (rule.startsWith('Bash(') ? [rule, rule.replace('Bash(', 'PowerShell(')] : [rule]);
+
 const added = [];
 const removed = [];
 for (const [key, value] of Object.entries(RETIRED.keys)) {
@@ -83,10 +88,13 @@ for (const list of ['allow', 'deny']) {
   const have = new Set(target.permissions[list] ?? []);
   for (const entry of RETIRED[list] ?? []) if (have.delete(entry)) removed.push(`${list}: ${entry}`);
   for (const raw of template.permissions?.[list] ?? []) {
-    const entry = fill(raw);
-    if (entry === null || have.has(entry)) continue;
-    have.add(entry);
-    added.push(`${list}: ${entry}`);
+    const filled = fill(raw);
+    if (filled === null) continue;
+    for (const entry of bothTools(filled)) {
+      if (have.has(entry)) continue;
+      have.add(entry);
+      added.push(`${list}: ${entry}`);
+    }
   }
   if (have.size || target.permissions[list]) target.permissions[list] = [...have];
 }
