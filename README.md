@@ -247,7 +247,7 @@ sequenceDiagram
 - ✅ **Merges.** Yours by default. With *Merge* `auto`, only after every reviewer approved, on green CI, with the method the repository already uses.
 - 🚧 **Danger zones.** A script checks every PR's files against the paths you listed, and an unapproved hit stops the PR as a draft.
 - 🙋 **Plan approval.** In ticket mode nothing is built until you approve the plan; the approval is a label and a comment on the issue.
-- 🧵 **Serialised areas.** Two issues in an area such as migrations never run at once, whichever lead holds them.
+- 🧵 **Serialised areas.** Two issues in an area such as migrations never run at once, whichever lead holds them. A claim with an area label the repository does not have is refused.
 - 🗄️ **Schema changes.** Any PR that changes the schema or stored data gets every operation listed on the PR, marked additive or not, before it merges.
 
 ## Requirements

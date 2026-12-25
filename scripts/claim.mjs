@@ -102,6 +102,15 @@ const readParent = (child) => {
   if (issue.repository_url !== child.repository_url) return null;
   return { issue, comments: readComments(issue.number) };
 };
+// GitHub's issue search finds nothing for a label that does not exist, which looks like a free area.
+const requireLabel = (label) => {
+  try {
+    gh(`${REPO}/labels/${encodeURIComponent(label)}`);
+  } catch (error) {
+    if (error.notFound) throw new Error(`label "${label}" does not exist in this repository`);
+    throw error;
+  }
+};
 // The issue itself is not read again: its last activity must not be this script's own comment.
 const reread = (entry) => entry && { issue: entry.issue, comments: readComments(entry.issue.number) };
 
@@ -144,6 +153,7 @@ const take = ({ n, by, build, serial, takeover }, me) => {
   let target = readIssue(n);
   if (target.issue.state !== 'open') throw new Error(`#${n} is closed`);
   if (hasLabel(target.issue, DEPLOYING)) throw new Error(`#${n} is labelled ${DEPLOYING}, where claims do not count`);
+  serial.forEach(requireLabel);
   let parent = readParent(target.issue);
 
   const own = countedClaims(target, canPush).filter((claim) => claim.by === by);
