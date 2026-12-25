@@ -66,11 +66,19 @@ Run it for each issue on every pass, and again before you act on a lane's report
 
 **`HELD` in backlog mode** is not a stop. Skip the issue, and name it with its holder [under the pass's table](#talking-to-the-user). The user can answer `take over #<n>`.
 
-**Taking over** needs the user's yes for that issue, in this conversation. Nothing on GitHub counts as one. Then:
+**Taking over** needs the user's yes for that issue, in this conversation. Nothing on GitHub counts as one. The option depends on the holder you named to the user, not on a later answer of the script. If that `HELD` line named a session:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --takeover
 ```
+
+If it ended in `by hand`, or the issue was `FREE` with a branch or PR:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n> --takeover-by-hand
+```
+
+This one never takes the issue from a session. If it answers `HELD`, a session claimed the issue in the meantime, and the user's yes does not cover that one: treat it as a new `HELD`.
 
 If the last field of the `HELD` line is `parent #<p>`, ask about the parent, once for all its sub-issues, and take over `<p>`. Then run `show` again for each sub-issue: it can have a claim of its own. If the issue you took over has a branch or a PR, claim it to build as in [Implement](#3-implement) before you go on.
 
