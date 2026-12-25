@@ -163,7 +163,7 @@ It opens a PR and leaves the merge to you.
 
 ## Workflow settings
 
-Seven settings in `.claude/agent-pipeline.md` change how the lead, a developer and the reviewers work. Leave one out and it takes its default.
+Eight settings in `.claude/agent-pipeline.md` change how the lead, a developer and the reviewers work. Leave one out and it takes its default.
 
 | Setting | Default | Alternative |
 |---|---|---|
@@ -174,6 +174,9 @@ Seven settings in `.claude/agent-pipeline.md` change how the lead, a developer a
 | **Merge** | `human`: the lead marks an approved PR ready and stops. You merge it | `auto`: the lead merges it once every reviewer approved and CI is green |
 | **Reviews** | `spec, code, security`: the reviewer agents that must approve every PR, run in parallel | any subset, or the name of another agent that answers `APPROVED` or `CHANGES` |
 | **Slots** | `3`: how many plan and implement lanes one lead keeps in flight at once | any whole number of 1 or more. More slots means more sessions at once, and so more token use. `<N> slots` in the arguments of `drive` overrides it for one run |
+| **Shared files** | `none`: two issues whose briefs name the same file are never built at the same time | exact paths in backticks, separated by commas, no globs, such as `` `README.md`, `docs/settings.md` ``. Issues that share only these files may run together |
+
+***Shared files* is for a document that most changes touch, each in a different place.** Do not list a lockfile, a migration or generated code, nor a changelog where every entry goes in the same spot: those conflict every time. Serialised areas, blockers and the slots hold as before. If a PR does conflict because of a shared file, the lead sends it back to its developer, who merges the default branch in.
 
 With *Verify after deploy* `on`, three more lines tell `/agent-pipeline:verify` where to look and how. The last is optional:
 
@@ -262,7 +265,7 @@ sequenceDiagram
 | The issue waits on something outside the repository, such as a vendor, or an issue or PR in another repository | the lead labels it `blocked` and takes it out of the backlog. Except for a wait on an open PR in this repository, nothing removes that label by itself: you do, when the wait is over, and put `ready-for-agent` back |
 | A second lead is started on the ticket | it plans, builds, labels and reviews nothing. It names the holder and asks whether to take the ticket over; in backlog mode it skips the issue |
 | You tell a lead to take an issue over | it releases the old claim by name and carries on from what GitHub shows. The old lead and its developer see at their next check that they lost the issue, and stop |
-| Two leads work in one repository | each has its own slots. Serialised areas, and briefs that name the same file, are checked across all leads |
+| Two leads work in one repository | each has its own slots. Serialised areas, and briefs that name the same file, are checked across all leads. Files listed under [*Shared files*](#workflow-settings) are left out of that comparison |
 | An issue has a PR or a branch, but no claim | it is treated as somebody's work, and the lead asks before it touches it. The exception is a branch that a lead under your account left when its developer was blocked: while the issue is `ready-for-agent`, has that one branch and no PR, and the branch is still at the commit in the newest `Branch left: <sha>` comment by your account, the lead claims the issue and resumes the branch without asking |
 | A PR from a fork names an issue | it does not hold the issue: the pipeline plans and builds it as if the PR were not there. The lead never reviews or merges that PR. It names the PR and its author under its table, and you decide about it |
 | Two sessions want one issue | `implement` and `plan`, started by hand, claim it with a comment, and the earliest claim wins. `implement` stops and names the holder; `plan` asks you whether to take it over. `drive` asks too when you typed `/agent-pipeline:implement <n>` without it, but not when it gave you the command with `claim <id>`: that developer works under the lead's own claim. An issue someone claimed by hand, with the assignee or `in-progress`, is respected too, and taking over such a claim never takes the issue from a session that claimed it first |

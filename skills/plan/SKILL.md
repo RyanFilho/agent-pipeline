@@ -39,7 +39,7 @@ Slice **vertically**: each issue delivers something observable, end to end, and 
 - [ ] it has one label from each group the settings list under *Every issue carries*; if that row is missing, a type label, an area label and a priority (`P1` to `P3`)
 - [ ] anything it depends on is a separate issue, linked as a blocker
 
-Two slices that change the same file, or that carry an area the settings serialise, cannot run in parallel. Either order them with a blocker, or merge them into one slice.
+Two slices that change the same file, or that carry an area the settings serialise, cannot run in parallel. Either order them with a blocker, or merge them into one slice. The exception is a file listed under the settings' *Shared files* (default `none`): two slices that share only files listed there need no blocker for it. Slices that also share another file, or a serialised area, still do.
 
 ## 4. Show the plan, then file it
 
