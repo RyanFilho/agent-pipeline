@@ -53,6 +53,7 @@ Find out each of these, and note where the answer came from:
 | No CI checks | `paths:` or `paths-ignore:` on the workflows that run on pull requests. If some PRs (docs, `.claude/`) get no checks at all, suggest `green`; otherwise keep the default, `blocked` |
 | Merge | whether the user wants a person to merge every PR. Keep the default, `human`, unless they ask for `auto` |
 | Reviews | keep the default, `spec, code, security`. A project with no runtime surface (docs, a static site) can drop `security` |
+| Slots | keep the default, `3`, unless the user asks for another number |
 | Protection of the default branch | `gh api repos/<owner>/<repo>/rules/branches/<default> --jq "[.[].type]"` and `gh api repos/<owner>/<repo>/branches/<default> --jq .protected`. An empty list and `false` mean that anyone with write access, a lane included, can push to it |
 | Danger zones | paths where a wrong change is costly or hard to undo: migrations and seeds, auth, payments, infrastructure and deploy config, `.github/workflows/`, dependency manifests, public API contracts. Propose only the ones this repository has, with their real paths |
 | Open issues | `gh issue list --state open --limit 200 --json number,title,labels`. Agents take only issues labelled `ready-for-agent`, so existing ones wait until the user runs `/agent-pipeline:plan <n>` on them |

@@ -31,6 +31,7 @@ A setting left out of this file takes its default.
 
 - **Merge:** `human` <!-- default: /agent-pipeline:drive marks an approved PR ready and stops; a person merges it. Or auto: drive merges it once every reviewer approved and CI is green -->
 - **Reviews:** `spec, code, security` <!-- default: the reviewer agents that must approve every PR, run in parallel. Drop one, or add the name of another agent that answers APPROVED or CHANGES -->
+- **Slots:** `3` <!-- default: how many plan and implement lanes one /agent-pipeline:drive session keeps in flight at once. Or any whole number of 1 or more: more slots means more sessions, and more token use. "<N> slots" in the arguments of drive overrides it for one run -->
 
 ## Labels
 
