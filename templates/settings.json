@@ -33,6 +33,7 @@
       "Bash(gh api repos/*/issues/* --jq .id)",
       "Bash(gh api repos/*/issues/*/dependencies/blocked_by -X POST -F issue_id=*)",
       "Bash(gh api repos/*/issues/*/sub_issues *)",
+      "Bash(gh api repos/*/issues/*/events --paginate --jq '.[] | select(.label.name == \"blocked\") | {event, created_at}')",
       "Bash(gh api user --jq .login)",
       "Bash(<BUILD_COMMAND_PREFIX> *)",
       "Bash(<TEST_COMMAND_PREFIX> *)",
