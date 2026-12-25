@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 export const CONFIG = '.claude/ui-check.json';
 const SETTINGS = '.claude/agent-pipeline.md';
-const COMMANDS = ['build', 'serve', 'tests'];
+const COMMANDS = ['install', 'build', 'serve', 'tests'];
 const BROWSERS = ['chromium', 'firefox', 'webkit'];
 /** How bad axe says a violation is, the mildest first. */
 export const IMPACTS = ['minor', 'moderate', 'serious', 'critical'];
@@ -52,6 +52,7 @@ const SIGN_IN = {
   done: { ok: isText, must: 'a selector', required: true },
 };
 const FIELDS = {
+  install: { ok: isText, must: 'a command' },
   build: { ok: isText, must: 'a command' },
   serve: { ok: isText, must: 'a command', required: true },
   url: { ok: isUrl, must: 'a base URL on localhost or 127.0.0.1 with {port} as its port', fallback: 'http://localhost:{port}' },
@@ -98,6 +99,16 @@ const parse = (text) => {
   return value;
 };
 
+const keyOf = ({ path, signedIn = false }) => `${signedIn} ${path}`;
+
+/** Says whether the config in the folder `dir`, which may be an old one, lists a page. */
+export const listedIn = (dir) => {
+  let pages;
+  try { ({ pages } = parse(fs.readFileSync(`${dir}/${CONFIG}`, 'utf8'))); } catch { /* it lists nothing */ }
+  const keys = (Array.isArray(pages) ? pages : []).map((page) => keyOf(isObject(page) ? page : { path: page }));
+  return (page) => keys.includes(keyOf(page));
+};
+
 export const readConfig = () => {
   let text;
   try {
@@ -110,10 +121,29 @@ export const readConfig = () => {
 
   const config = readFields(given, FIELDS);
   config.browsers = [...new Set(config.browsers)];
-  config.pages = [...new Map(config.pages.map((page) => [`${page.signedIn} ${page.path}`, page])).values()];
+  config.pages = [...new Map(config.pages.map((page) => [keyOf(page), page])).values()];
   const inside = config.pages.find(({ signedIn }) => signedIn);
   if (inside && !config.signIn) throw new Error(`${CONFIG}: the page ${JSON.stringify(inside.path)} is "signedIn", and "signIn" is missing`);
   return config;
+};
+
+/** The default branch of origin, which must be the one in the settings. */
+export const defaultBranch = () => {
+  let settings = '';
+  try { settings = fs.readFileSync(SETTINGS, 'utf8'); } catch { /* the message below covers it */ }
+  const branch = settings.match(/^[-*] \*\*Default branch:\*\* `([\w./-]+)`/m)?.[1];
+  if (!branch) throw new Error(`cannot read the *Default branch* in ${SETTINGS}`);
+  // The branch under check can change the settings, and could name itself there. What the remote's
+  // default branch is stands in the clone, where no commit reaches it.
+  let actual;
+  try {
+    actual = execFileSync('git', ['symbolic-ref', 'refs/remotes/origin/HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      .trim().replace('refs/remotes/origin/', '');
+  } catch {
+    throw new Error('this clone does not say what the default branch of origin is. `git remote set-head origin --auto` asks the remote');
+  }
+  if (actual !== branch) throw new Error(`the *Default branch* in ${SETTINGS} is ${branch}, but that of origin is ${actual}`);
+  return branch;
 };
 
 /**
@@ -122,20 +152,10 @@ export const readConfig = () => {
  * the sign-in: its value is typed into a page of the branch, which could send it anywhere.
  */
 export const refuseNewCommands = (config) => {
-  let settings = '';
-  try { settings = fs.readFileSync(SETTINGS, 'utf8'); } catch { /* the message below covers it */ }
-  const branch = settings.match(/^[-*] \*\*Default branch:\*\* `([\w./-]+)`/m)?.[1];
-  if (!branch) throw new Error(`cannot read the *Default branch* in ${SETTINGS}, so the commands cannot be compared with it`);
-  // The branch under check can change the settings, and could name itself there. What the remote's
-  // default branch is stands in the clone, where no commit reaches it.
-  let actual;
-  try {
-    actual = execFileSync('git', ['symbolic-ref', 'refs/remotes/origin/HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-      .trim().replace('refs/remotes/origin/', '');
-  } catch {
-    throw new Error('this clone does not say what the default branch of origin is, so the commands cannot be compared with it. `git remote set-head origin --auto` asks the remote. Nothing was run.');
+  let branch;
+  try { branch = defaultBranch(); } catch (error) {
+    throw new Error(`${error.message}. The commands cannot be compared with the default branch, so nothing was run.`);
   }
-  if (actual !== branch) throw new Error(`the *Default branch* in ${SETTINGS} is ${branch}, but that of origin is ${actual}. Nothing was run.`);
 
   let known = null;
   try {

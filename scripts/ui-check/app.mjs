@@ -137,13 +137,13 @@ const answers = (url) => new Promise((resolve) => {
   request.on('close', () => resolve(false));
 });
 
-/** Starts the app and waits until it answers. Gives its base URL, and the process as `server`. */
-export const serveApp = async (run, config, env) => {
+/** Starts the app in `cwd` and waits until it answers. Gives its base URL, and the process as `server`. */
+export const serveApp = async (run, config, env, cwd) => {
   for (let attempt = 1; ; attempt++) {
     const port = await claimPort(run);
     const base = withPort(config.url, port).replace(/\/+$/, '');
     // Some dev servers end when their input does, so it stays open.
-    const server = start(run, withPort(config.serve, port), { env: { ...env, PORT: String(port) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const server = start(run, withPort(config.serve, port), { cwd, env: { ...env, PORT: String(port) }, stdio: ['pipe', 'pipe', 'pipe'] });
     const deadline = Date.now() + config.readySeconds * 1000;
     while (!server.ended() && Date.now() < deadline) {
       const left = sleep(deadline - Date.now(), false);

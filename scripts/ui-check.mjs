@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Builds and serves a web app, opens its pages in Chromium, Firefox and WebKit at each size, and
 // says in a few lines whether they load without errors, sideways scrolling and accessibility problems.
-// Then it runs the project's own tests against the app, if the config names them.
+// Then it runs the project's own tests against the app, if the config names them. When a page failed,
+// it looks at the same pages on the default branch, and only warns about what fails there too.
 //
 //   node ui-check.mjs [--new-commands]
 //
@@ -13,12 +14,16 @@
 //   PASS page errors
 //   FAIL sideways scroll: /orders, webkit, phone (+2 more)
 //   FAIL accessibility: image-alt, /orders, chromium, phone (+4 more), 2 below serious
+//   WARN already on main: /orders color-contrast (+3 more)
 //   Report: .ui-check/<run>/report.json
+//
+// `base not compared: <why>` stands in place of the WARN line when the default branch could not be
+// looked at. Then every failure counts.
 //
 // ui-gate.mjs reads the first line, so its form is exact. It ends in ` with uncommitted changes`
 // when the files were not those of the commit.
 //
-// Exit 0 when all passed, 2 when a check failed, and 1, with the reason on stderr and nothing on
+// Exit 0 when all passed, also with warnings, 2 when a check failed, and 1, with the reason on stderr and nothing on
 // stdout, when the check could not run. Whatever happens, it stops the app and the browsers.
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -26,7 +31,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { runToEnd, serveApp, start } from './ui-check/app.mjs';
-import { readConfig, refuseNewCommands } from './ui-check/config.mjs';
+import { serveBase } from './ui-check/base.mjs';
+import { knownOnBase } from './ui-check/compare.mjs';
+import { listedIn, readConfig, refuseNewCommands } from './ui-check/config.mjs';
 import { CHECKS, checkPages } from './ui-check/pages.mjs';
 import { takeSecrets } from './ui-check/sign-in.mjs';
 import { checkNode, loadTools } from './ui-check/tools.mjs';
@@ -69,6 +76,45 @@ const summary = (results, { failOn }) => CHECKS.map((check) => {
   return `FAIL ${check}: ${where.map(printable).join(', ')}${more.length ? ` (+${more.length} more)` : ''}${counted}`;
 });
 
+// One line for all problems that the default branch has too: each page and problem counts once.
+const warning = (results, branch) => {
+  const [first, ...more] = new Set(results.flatMap(({ page, signedIn, known = [] }) => known
+    .map(({ check, rule }) => `${page}${signedIn ? ' (signed in)' : ''} ${rule ?? check}`)));
+  return first ? [`WARN already on ${branch}: ${printable(first)}${more.length ? ` (+${more.length} more)` : ''}`] : [];
+};
+
+// Opens the failed pages on the merge base, and moves what fails there too from `problems` to
+// `known`. Gives the lines for the summary. Whatever goes wrong here, the failures stay.
+const compareWithBase = async (run, results, { config, env, sha, ...tools }) => {
+  // The time limit ends this part alone, and the end of the run ends it too.
+  const own = new AbortController();
+  const part = { ...run, signal: own.signal, stop: (why) => own.abort(new Error(why)) };
+  run.signal.addEventListener('abort', () => own.abort(run.signal.reason));
+  const cut = new Promise((_, reject) => { own.signal.addEventListener('abort', () => reject(own.signal.reason)); });
+  run.atLimit = part.stop;
+  const failed = results.filter(({ problems }) => problems.length);
+  const isSameView = (a) => (b) => ['page', 'signedIn', 'browser', 'size'].every((name) => a[name] === b[name]);
+  const look = async () => {
+    const { branch, commit, cwd, base, server } = await serveBase(part, { config, env, sha });
+    const onBase = await checkPages(part, { ...tools, config, base, server, only: (view) => failed.some(isSameView(view)) });
+    return { branch, commit, onBase, isListed: listedIn(cwd) };
+  };
+  try {
+    const { branch, commit, onBase, isListed } = await Promise.race([look(), cut]);
+    for (const result of failed) {
+      const isKnown = knownOnBase(result, onBase.find(isSameView(result)), isListed({ path: result.page, signedIn: result.signedIn }));
+      result.known = result.problems.filter(isKnown);
+      result.problems = result.problems.filter((problem) => !isKnown(problem));
+    }
+    return { report: { commit }, lines: warning(failed, branch) };
+  } catch (error) {
+    run.signal.throwIfAborted();
+    // What is left of it starts nothing more.
+    part.stop('the comparison has ended');
+    return { report: { notCompared: error.message }, lines: [`base not compared: ${printable(error.message.split('\n')[0])}`] };
+  }
+};
+
 // The project's own tests, against the app that is up. Their output goes in the report folder.
 const runTests = async (command, { env, base, server, folder }) => {
   const own = { ...env, BASE_URL: base };
@@ -104,7 +150,7 @@ const check = async (run, args) => {
   const { playwright, AxeBuilder } = await loadTools(run);
 
   const limit = config.timeoutMinutes;
-  setTimeout(() => run.stop(`the limit of ${limit} minutes ("timeoutMinutes") was reached`), limit * 60000);
+  setTimeout(() => run.atLimit(`the limit of ${limit} minutes ("timeoutMinutes") was reached`), limit * 60000);
   const sha = head();
   let changed = isChanged();
   if (config.build) await runToEnd(run, '"build"', config.build, { env });
@@ -116,14 +162,20 @@ const check = async (run, args) => {
   // Somebody may have edited or committed during the run, and then the pages were not those of `sha`.
   if (head() !== sha) throw new Error('another commit was checked out during the check: run it again');
   changed ||= isChanged();
+  let compared;
+  if (results.some(({ problems }) => problems.length)) {
+    // The base may need what this one holds, such as a second port that is fixed.
+    await server.stop();
+    compared = await compareWithBase(run, results, { playwright, AxeBuilder, config, env, sha });
+  }
   const failed = results.some(({ problems }) => problems.length) || tests?.ok === false;
   const verdict = failed ? 'FAIL' : 'PASS';
   const report = `${folder}/report.json`;
-  fs.writeFileSync(report, `${JSON.stringify({ result: verdict, commit: sha, uncommittedChanges: changed, sizes: config.sizes, results: masked(results), ...(tests && { tests }) }, null, 2)}\n`);
+  fs.writeFileSync(report, `${JSON.stringify({ result: verdict, commit: sha, uncommittedChanges: changed, sizes: config.sizes, results: masked(results), ...(compared && { base: masked(compared.report) }), ...(tests && { tests }) }, null, 2)}\n`);
   return {
     code: failed ? 2 : 0,
     text: [`UI check: ${verdict} on ${sha}${changed ? ' with uncommitted changes' : ''}`, ...summary(results, config.accessibility),
-      ...(tests ? [tests.ok ? 'PASS own tests' : `FAIL own tests: ${tests.how}, see ${tests.log}`] : []), `Report: ${report}`].join('\n'),
+      ...(tests ? [tests.ok ? 'PASS own tests' : `FAIL own tests: ${tests.how}, see ${tests.log}`] : []), ...(compared?.lines ?? []), `Report: ${report}`].join('\n'),
   };
 };
 
@@ -134,8 +186,10 @@ const run = {
   /** The values of the sign-in, once the config is read. */
   secrets: { values: new Map(), mask: String, longest: 0 },
   stop: (why) => controller.abort(new Error(why)),
-  /** Runs at the end, whatever the outcome, the last one first. */
-  onEnd: (cleanUp) => cleanUps.push(cleanUp),
+  /** What the time limit does. */
+  atLimit: (why) => run.stop(why),
+  /** Runs at the end, whatever the outcome, the last one first. It gets `patience` milliseconds. */
+  onEnd: (cleanUp, patience = CLEAN_UP_MS) => cleanUps.push({ cleanUp, patience }),
 };
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => run.stop(`stopped by ${signal}`));
 process.on('uncaughtException', (error) => run.stop(error?.stack ?? String(error)));
@@ -152,10 +206,10 @@ try {
 // From here on, what is left of the check above can start nothing new.
 run.stop('the check has ended');
 while (cleanUps.length) {
-  const cleanUp = cleanUps.pop();
+  const { cleanUp, patience } = cleanUps.pop();
   let timer;
-  const patience = new Promise((resolve) => { timer = setTimeout(resolve, CLEAN_UP_MS); });
-  await Promise.race([Promise.resolve().then(cleanUp).catch(() => {}), patience]);
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, patience); });
+  await Promise.race([Promise.resolve().then(cleanUp).catch(() => {}), late]);
   clearTimeout(timer);
 }
 const [stream, text] = outcome.error ? [process.stderr, outcome.error] : [process.stdout, outcome.text];

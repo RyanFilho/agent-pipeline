@@ -40,16 +40,24 @@ const checkAccessibility = async (page, AxeBuilder, { failOn, ignore }) => {
   return { problems, notes };
 };
 
-const checkPage = async (run, page, url, { AxeBuilder, accessibility }) => {
+const checkPage = async (run, page, base, path_, { AxeBuilder, accessibility }) => {
   // Masked before it is cut, or a part of a value could stay.
   const clip = (text) => run.secrets.mask(text).slice(0, 2000);
+  // What a problem is compared by with the default branch. The port differs in each run.
+  const { host } = new URL(base);
+  const withoutPort = (text) => clip(String(text).replaceAll(host, ''));
   let notes = [];
   const problems = [];
   const errors = [];
   let status = null;
-  page.on('pageerror', (error) => { if (errors.length < 20) errors.push(clip(error?.stack || error)); });
+  page.on('pageerror', (error) => {
+    const detail = clip(error?.stack || error);
+    // An old error that repeats must not fill the list and hide a new one.
+    if (errors.length >= 20 || errors.some((known) => known.detail === detail)) return;
+    errors.push({ check: 'page errors', message: withoutPort(error?.message || error), detail });
+  });
   try {
-    const response = await page.goto(url, { waitUntil: 'load', timeout: LOAD_MS });
+    const response = await page.goto(base + path_, { waitUntil: 'load', timeout: LOAD_MS });
     status = response?.status() ?? null;
     if (status >= 400) problems.push({ check: 'response status', detail: `the page answered with ${status}` });
     await page.waitForLoadState('networkidle', { timeout: SETTLE_MS }).catch(() => {});
@@ -64,9 +72,9 @@ const checkPage = async (run, page, url, { AxeBuilder, accessibility }) => {
     problems.push(...found.problems);
     ({ notes } = found);
   } catch (error) {
-    problems.push({ check: 'loading', detail: clip(error.message) });
+    problems.push({ check: 'loading', message: withoutPort(error.message.split('\n')[0]), detail: clip(error.message) });
   }
-  problems.push(...errors.map((detail) => ({ check: 'page errors', detail })));
+  problems.push(...errors);
   return { status, problems, notes };
 };
 
@@ -79,8 +87,11 @@ const placeOf = (url) => {
 const fileName = (number, ...parts) =>
   `${[String(number).padStart(3, '0'), ...parts.map((part) => part.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'root')].join('-')}.png`;
 
-/** One result per page, browser and size. Screenshots of the failed ones go in `folder`. */
-export const checkPages = async (run, { playwright, AxeBuilder, config, base, server, folder }) => {
+/**
+ * One result per page, browser and size, or for those that `only` picks. Screenshots of the failed
+ * ones go in `folder`, if there is one.
+ */
+export const checkPages = async (run, { playwright, AxeBuilder, config, base, server, folder, only = () => true }) => {
   const results = [];
   const mustRun = async (browser, name, isLoaded) => {
     // When the app ends, the page fails a moment before the end of the process is seen.
@@ -89,42 +100,44 @@ export const checkPages = async (run, { playwright, AxeBuilder, config, base, se
     if (!browser.isConnected()) throw new Error(`${name} stopped during the check`);
   };
   for (const name of config.browsers) {
+    const views = Object.entries(config.sizes).flatMap(([size, [width, height]]) => config.pages
+      .map(({ path: path_, signedIn }) => ({ path_, signedIn, size, viewport: { width, height } })))
+      .filter(({ path_, signedIn, size }) => only({ page: path_, signedIn, browser: name, size }));
+    if (!views.length) continue;
     run.signal.throwIfAborted();
     // Playwright's own signal handlers would end this process before the app is stopped.
     const launching = playwright[name].launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     run.onEnd(async () => (await launching.catch(() => null))?.close());
     const browser = await launching.catch((error) => { throw new Error(`${name} could not start: ${error.message}`); });
     let session;
-    if (config.pages.some(({ signedIn }) => signedIn)) {
+    if (views.some(({ signedIn }) => signedIn)) {
       session = await signIn(run, { browser, config, base }).catch(async (error) => {
         await mustRun(browser, name, false);
         throw new Error(`could not sign in at ${config.signIn.path} in ${name}: ${run.secrets.mask(stripVTControlCharacters(error.message)).slice(0, 2000)}`);
       });
     }
-    for (const [size, [width, height]] of Object.entries(config.sizes)) {
-      for (const { path: path_, signedIn } of config.pages) {
-        run.signal.throwIfAborted();
-        const context = await browser.newContext({ viewport: { width, height }, ignoreHTTPSErrors: true, ...(signedIn && { storageState: session }) });
-        const page = await context.newPage();
-        const result = { page: path_, signedIn, browser: name, size, ...await checkPage(run, page, base + path_, { AxeBuilder, accessibility: config.accessibility }) };
-        await mustRun(browser, name, !result.problems.some(({ check }) => check === 'loading'));
-        if (signedIn) {
-          // The sign-in page itself would pass, and the page was never seen.
-          const form = placeOf(base + config.signIn.path);
-          if (placeOf(page.url()) === form && placeOf(base + path_) !== form) {
-            throw new Error(`${path_} led back to the sign-in page in ${name}, although the sign-in worked: the app did not accept the session in a new window`);
-          }
+    for (const { path_, signedIn, size, viewport } of views) {
+      run.signal.throwIfAborted();
+      const context = await browser.newContext({ viewport, ignoreHTTPSErrors: true, ...(signedIn && { storageState: session }) });
+      const page = await context.newPage();
+      const result = { page: path_, signedIn, browser: name, size, ...await checkPage(run, page, base, path_, { AxeBuilder, accessibility: config.accessibility }) };
+      await mustRun(browser, name, !result.problems.some(({ check }) => check === 'loading'));
+      if (signedIn) {
+        // The sign-in page itself would pass, and the page was never seen.
+        const form = placeOf(base + config.signIn.path);
+        if (placeOf(page.url()) === form && placeOf(base + path_) !== form) {
+          throw new Error(`${path_} led back to the sign-in page in ${name}, although the sign-in worked: the app did not accept the session in a new window`);
         }
-        if (result.problems.length) {
-          const file = fileName(results.length + 1, run.secrets.mask(path_), name, size);
-          // A page that hangs may not let itself be photographed, and it has failed already.
-          // A signed-in page can show the name of the account, also in a field.
-          const mask = signedIn ? [...[...run.secrets.values.values()].map((value) => page.getByText(value)), page.locator('input, textarea')] : [];
-          await page.screenshot({ path: path.join(folder, file), timeout: 10000, mask }).then(() => { result.screenshot = file; }, () => {});
-        }
-        results.push(result);
-        await context.close();
       }
+      if (folder && result.problems.length) {
+        const file = fileName(results.length + 1, run.secrets.mask(path_), name, size);
+        // A page that hangs may not let itself be photographed, and it has failed already.
+        // A signed-in page can show the name of the account, also in a field.
+        const mask = signedIn ? [...[...run.secrets.values.values()].map((value) => page.getByText(value)), page.locator('input, textarea')] : [];
+        await page.screenshot({ path: path.join(folder, file), timeout: 10000, mask }).then(() => { result.screenshot = file; }, () => {});
+      }
+      results.push(result);
+      await context.close();
     }
     await browser.close();
   }

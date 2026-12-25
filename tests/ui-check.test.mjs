@@ -23,9 +23,12 @@ const USER = 'Ann <ann@example.com>', PASSWORD = 'p&ss "wörd" 1/2';
 const PAGES = { '/login': '#user #password #go', '/env': 'error:env ' + (process.env.UI_USER ?? 'none') + ' ' + (process.env.UI_PASSWORD ?? 'none'),
   '/leak': 'error:' + [PASSWORD, encodeURIComponent(PASSWORD), JSON.stringify(PASSWORD), USER.toLowerCase(), 'x'.repeat(1900) + PASSWORD].join(' '),
   '/axe': 'axe:image-alt=critical,label=serious,region=moderate', '/mild': 'axe:region=moderate,list=minor',
+  ...JSON.parse(fs.existsSync('pages.json') ? fs.readFileSync('pages.json', 'utf8') : '{}'),
   '/': 'fine', '/error': 'error:boom', '/wide': 'wide:2', '/almost': 'wide:1', '/hangs': 'hangs', '/away': 'away' };
 if (mode === 'exits') setTimeout(() => process.exit(3), 100);
 else http.createServer((request, response) => {
+  if (request.url === '/port') return response.end('error:failed at ' + request.headers.host);
+  if (request.url === '/gone') return response.writeHead(404).end('axe:label=serious');
   if (request.url === '/dies') {
     if (mode !== 'lingers') process.exit(4);
     // As under a wrapper, which ends a moment after the app.
@@ -147,7 +150,8 @@ describe('ui-check', { concurrency: 6 }, () => {
     assert.deepEqual([result.status, result.stderr], [2, '']);
     assert.match(result.stdout, new RegExp([`^UI check: FAIL on ${at.sha}`, 'FAIL page errors: /error, webkit, phone \\(\\+1 more\\)',
       'FAIL response status: /missing, webkit, phone \\(\\+1 more\\)', 'FAIL loading: /hangs, webkit, phone \\(\\+1 more\\)',
-      'FAIL sideways scroll: /wide, webkit, phone \\(\\+1 more\\)', 'PASS accessibility', 'Report: .*\n$'].join('\n')));
+      'FAIL sideways scroll: /wide, webkit, phone \\(\\+1 more\\)', 'PASS accessibility',
+      'base not compared: "install" is not in \\.claude/ui-check\\.json', 'Report: .*\n$'].join('\n')));
     const { folder, results } = reportOf(at, result);
     assert.match(results[1].problems[0].detail, /boom/);
     for (const { page, screenshot } of results) {
@@ -293,6 +297,120 @@ describe('ui-check', { concurrency: 6 }, () => {
     }));
   });
 
+  // A branch on top of origin/main. INSTALL shows in which folder it ran.
+  const INSTALL = 'echo x> installed.txt';
+  const branchOf = (t, { config, main = {}, branch = {}, mode }) => {
+    const at = project(t, { install: INSTALL, browsers: ['chromium'], ...config }, mode);
+    const commit = (pages, message) => {
+      write(at.dir, 'pages.json', JSON.stringify(pages));
+      git(at.dir, 'add', '.');
+      git(at.dir, 'commit', '-q', '--allow-empty', '-m', message);
+    };
+    commit(main, 'main');
+    git(at.dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(at.dir, 'switch', '-q', '-c', 'feat/x');
+    at.set = (more) => write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, ...more }));
+    at.commit = commit;
+    commit(branch, 'branch');
+    // A temporary folder of its own, to see what is left in it.
+    at.temp = path.join(at.outside, 'temp');
+    fs.mkdirSync(at.temp);
+    Object.assign(at.env, { TMPDIR: at.temp, TEMP: at.temp, TMP: at.temp });
+    return at;
+  };
+  const leavesNoBase = async (at, apps) => {
+    await leavesNothing(at, apps);
+    assert.equal(git(at.dir, 'worktree', 'list', '--porcelain').match(/^worktree /gm).length, 1);
+    assert.deepEqual(fs.readdirSync(at.temp).filter((name) => name.startsWith('agent-pipeline-ui-check-')), []);
+    assert.ok(!fs.existsSync(path.join(at.dir, 'installed.txt')));
+  };
+
+  test('what the default branch has too is only a warning', async (t) => {
+    const at = branchOf(t, { config: { pages: ['/', '/error', '/wide', '/axe', '/gone', '/broken', '/hangs', '/port'] } });
+    const result = await run(at);
+    assert.deepEqual([result.status, result.stderr], [0, ''], result.stdout);
+    assert.match(result.stdout, /^UI check: PASS on [0-9a-f]{40}\n(PASS .*\n){5}WARN already on main: \/error page errors \(\+8 more\)\nReport: /);
+    const report = reportOf(at, result);
+    assert.equal(report.base.commit, git(at.dir, 'rev-parse', 'origin/main').trim());
+    assert.deepEqual(report.results[3].known.map(({ rule }) => rule), ['image-alt', 'label']);
+    // Only the failed pages are opened again.
+    assert.equal(at.browsers().filter((line) => line.startsWith('open ')).length, 16 + 14);
+    await leavesNoBase(at, 2);
+  });
+
+  test('a new problem next to an old one fails', async (t) => {
+    const at = branchOf(t, {
+      config: { pages: ['/x', '/y', '/z', '/wide'] },
+      main: { '/x': 'axe:label=serious', '/y': 'error:old', '/z': 'fine' },
+      branch: { '/x': 'axe:label=serious,image-alt=critical', '/y': 'error:new', '/z': 'wide:9' },
+    });
+    const result = await run(at);
+    assert.equal(result.status, 2, result.stderr);
+    for (const line of ['FAIL page errors: /y, chromium, phone (+1 more)', 'FAIL sideways scroll: /z, chromium, phone (+1 more)',
+      'FAIL accessibility: image-alt, /x, chromium, phone (+1 more)', 'WARN already on main: /x label (+1 more)']) assert.ok(result.stdout.includes(`\n${line}\n`), result.stdout);
+    await leavesNoBase(at, 2);
+  });
+
+  test('a page that the base does not have stays a failure', async (t) => {
+    const at = branchOf(t, { config: { pages: ['/'] }, branch: { '/new': 'axe:label=serious' } });
+    // /new answers with 500 there, and /gone with 404 on both sides, but no config on main lists it.
+    at.set({ pages: ['/new', '/gone'] });
+    const result = await run(at);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /\nFAIL response status: \/gone, chromium, phone \(\+1 more\)\n[^]*\nFAIL accessibility: label, \/new, chromium, phone \(\+3 more\)\nReport: /);
+    await leavesNoBase(at, 2);
+  });
+
+  test('a signed-in page is signed in on the base too', async (t) => {
+    const at = branchOf(t, { config: { signIn: SIGN_IN, pages: ['/', { path: '/private-leak', signedIn: true }] } });
+    const result = await run(at, [], ACCOUNT);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /\nWARN already on main: \/private-leak \(signed in\) page errors\n/);
+    assert.equal(at.browsers().filter((line) => line.startsWith('sign-in ')).length, 2);
+    await leavesNoBase(at, 2);
+  });
+
+  test('without a failed page the base is not touched, and own tests are not compared', async (t) => {
+    const at = branchOf(t, { config: { tests: 'exit 3' } });
+    const result = await run(at);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /\nFAIL own tests: ended with exit code 3, see .*\nReport: /);
+    assert.equal(reportOf(at, result).base, undefined);
+    await leavesNoBase(at, 1);
+  });
+
+  test('a base that cannot be compared leaves the failures', async (t) => {
+    const onBase = (command) => `node -e "if (require('fs').existsSync('installed.txt')) ${command}"`;
+    const cases = [
+      [{ install: undefined }, /"install" is not in \.claude\/ui-check\.json/, 1],
+      [{ install: 'echo no network&& exit 7' }, /"install" ended with exit code 7\./, 1],
+      [{ build: onBase('process.exit(8)') }, /"build" ended with exit code 8\./, 1],
+      [{ install: `node -e "require('fs').rmSync('app.mjs')"` }, /"serve" ended with exit code 1 before the app was ready, twice\./, 1],
+      [{ install: `node -e "setInterval(() => {}, 1000)"`, timeoutMinutes: 0.25 }, /the limit of 0\.25 minutes \("timeoutMinutes"\) was reached/, 1],
+    ];
+    await Promise.all(cases.map(async ([config, why, apps]) => {
+      const at = branchOf(t, { config: { pages: ['/wide'], ...config } });
+      const result = await run(at);
+      assert.deepEqual([result.status, result.stderr], [2, ''], result.stdout);
+      const line = result.stdout.match(/\nFAIL sideways scroll: \/wide, chromium, phone \(\+1 more\)\nPASS accessibility\nbase not compared: (.*)\nReport: /)?.[1];
+      assert.match(line ?? result.stdout, why);
+      await leavesNoBase(at, apps);
+    }));
+    const at = branchOf(t, { config: { pages: ['/wide'] } });
+    git(at.dir, 'update-ref', '-d', 'refs/remotes/origin/main');
+    assert.match((await run(at, ['--new-commands'])).stdout, /\nbase not compared: git finds no common commit of this branch and origin\/main\n/);
+    await leavesNoBase(at, 1);
+  });
+
+  test('a signal during the base run leaves nothing', async (t) => {
+    const at = branchOf(t, { config: { pages: ['/wide'], install: `${INSTALL} && node -e "setInterval(() => {}, 1000)"` } });
+    const running = start(at);
+    await until(() => fs.readdirSync(at.temp).some((name) => fs.existsSync(path.join(at.temp, name, 'installed.txt'))), 'the install');
+    running.signal('SIGINT');
+    refuses(await running.done, /stopped by SIGINT/);
+    await leavesNoBase(at, 1);
+  });
+
   test('uncommitted changes, tracked or untracked, are in the first line', async (t) => {
     const at = project(t, { browsers: ['chromium'] });
     write(at.dir, 'new.txt', 'x');
@@ -376,6 +494,8 @@ describe('ui-check', { concurrency: 6 }, () => {
 
     set({ build: 'echo x> built.txt' });
     refuses(await run(at), /ui-check\.json: build not the same as on origin\/main[^]*build: "echo x> built\.txt"[^]*--new-commands/);
+    set({ install: 'echo x> built.txt' });
+    refuses(await run(at), /: install not the same/);
     set({ serve: `${at.config.serve} ` });
     refuses(await run(at), /: serve not the same/);
     await leavesNothing(at, 0);
@@ -430,7 +550,7 @@ describe('ui-check', { concurrency: 6 }, () => {
       [{ accessibility: { ignore: 'label' } }, /"accessibility\.ignore" must be /],
       [{ pages: [{ path: 'x' }] }, /"pages\[0\]\.path" must be /], [{ pages: [{ path: '/', signedIn: 'yes' }] }, /"pages\[0\]\.signedIn" must be /],
       ...[
-        ['tests', ''], ['signIn', '/login'], ['accessibility', []], ['build', 7], ['build', ''], ['serve', ['x']], ['ready', 'x'], ['ready', '//x'], ['readySeconds', '9'], ['readySeconds', 0],
+        ['install', ''], ['tests', ''], ['signIn', '/login'], ['accessibility', []], ['build', 7], ['build', ''], ['serve', ['x']], ['ready', 'x'], ['ready', '//x'], ['readySeconds', '9'], ['readySeconds', 0],
         ['timeoutMinutes', -1], ['timeoutMinutes', 1e6], ['pages', '/'], ['pages', []], ['pages', ['x']], ['pages', ['//x.com']],
         ['browsers', ['safari']], ['browsers', []], ['sizes', []], ['sizes', {}], ['sizes', { a: [1] }], ['sizes', { a: [1, '2'] }], ['sizes', { a: [0, 5] }],
         ['url', 'http://localhost:80'], ['url', 'http://example.com:{port}'], ['url', 'http://localhost:80/{port}'], ['url', 'http://localhost:{port}@example.com'],
