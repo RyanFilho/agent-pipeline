@@ -1,14 +1,17 @@
 // Opens each page in each browser at each size, and says what is wrong with it.
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
+import { IMPACTS } from './config.mjs';
+import { signIn } from './sign-in.mjs';
 
 /** The kinds of check, in the order of the summary. */
-export const CHECKS = ['page errors', 'response status', 'loading', 'sideways scroll'];
+export const CHECKS = ['page errors', 'response status', 'loading', 'sideways scroll', 'accessibility'];
 
 const LOAD_MS = 30000;
+const AXE_MS = 60000;
 // After the load event, an app that renders in the browser may still be at work, and fail then.
 const SETTLE_MS = 3000;
-const clip = (text) => String(text).slice(0, 2000);
 
 const within = (promise, ms, what) => {
   let timer;
@@ -22,7 +25,25 @@ const overflow = () => {
   return root.scrollWidth - root.clientWidth;
 };
 
-const checkPage = async (page, url) => {
+// `problems` fail the page. `notes` are the violations that do not: too mild, or ignored.
+const checkAccessibility = async (page, AxeBuilder, { failOn, ignore }) => {
+  const { violations } = await within(new AxeBuilder({ page }).analyze(), AXE_MS, 'the accessibility check');
+  const problems = [];
+  const notes = [];
+  for (const { id, impact, help, helpUrl, nodes } of violations) {
+    const found = { check: 'accessibility', rule: id, impact, detail: help, helpUrl, elements: nodes.length, first: nodes.slice(0, 5).map(({ target }) => target.flat().join(' ')) };
+    if (ignore.includes(id)) notes.push({ ...found, why: 'ignored' });
+    // One without an impact that this script knows fails, so that it is seen.
+    else if (IMPACTS.includes(impact) && IMPACTS.indexOf(impact) < IMPACTS.indexOf(failOn)) notes.push({ ...found, why: `below ${failOn}` });
+    else problems.push(found);
+  }
+  return { problems, notes };
+};
+
+const checkPage = async (run, page, url, { AxeBuilder, accessibility }) => {
+  // Masked before it is cut, or a part of a value could stay.
+  const clip = (text) => run.secrets.mask(text).slice(0, 2000);
+  let notes = [];
   const problems = [];
   const errors = [];
   let status = null;
@@ -39,22 +60,31 @@ const checkPage = async (page, url) => {
       return measure();
     });
     if (wider > 1) problems.push({ check: 'sideways scroll', detail: `the document is ${wider} pixels wider than the viewport` });
+    const found = await checkAccessibility(page, AxeBuilder, accessibility);
+    problems.push(...found.problems);
+    ({ notes } = found);
   } catch (error) {
     problems.push({ check: 'loading', detail: clip(error.message) });
   }
   problems.push(...errors.map((detail) => ({ check: 'page errors', detail })));
-  return { status, problems };
+  return { status, problems, notes };
+};
+
+// Where an address leads, also in an app that keeps its routes after a #.
+const placeOf = (url) => {
+  const { pathname, hash } = new URL(url);
+  return pathname.replace(/\/+$/, '') + (hash.startsWith('#/') ? hash.replace(/\?.*/, '') : '');
 };
 
 const fileName = (number, ...parts) =>
   `${[String(number).padStart(3, '0'), ...parts.map((part) => part.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'root')].join('-')}.png`;
 
 /** One result per page, browser and size. Screenshots of the failed ones go in `folder`. */
-export const checkPages = async (run, { playwright, config, base, server, folder }) => {
+export const checkPages = async (run, { playwright, AxeBuilder, config, base, server, folder }) => {
   const results = [];
-  const mustRun = async (browser, name, { problems }) => {
+  const mustRun = async (browser, name, isLoaded) => {
     // When the app ends, the page fails a moment before the end of the process is seen.
-    if (problems.some(({ check }) => check === 'loading')) await Promise.race([server.exited, sleep(2000)]);
+    if (!isLoaded) await Promise.race([server.exited, sleep(2000)]);
     if (server.ended()) throw new Error(`"serve" ${server.ended().how} during the check.${await server.tail()}`);
     if (!browser.isConnected()) throw new Error(`${name} stopped during the check`);
   };
@@ -64,17 +94,33 @@ export const checkPages = async (run, { playwright, config, base, server, folder
     const launching = playwright[name].launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     run.onEnd(async () => (await launching.catch(() => null))?.close());
     const browser = await launching.catch((error) => { throw new Error(`${name} could not start: ${error.message}`); });
+    let session;
+    if (config.pages.some(({ signedIn }) => signedIn)) {
+      session = await signIn(run, { browser, config, base }).catch(async (error) => {
+        await mustRun(browser, name, false);
+        throw new Error(`could not sign in at ${config.signIn.path} in ${name}: ${run.secrets.mask(stripVTControlCharacters(error.message)).slice(0, 2000)}`);
+      });
+    }
     for (const [size, [width, height]] of Object.entries(config.sizes)) {
-      for (const path_ of config.pages) {
+      for (const { path: path_, signedIn } of config.pages) {
         run.signal.throwIfAborted();
-        const context = await browser.newContext({ viewport: { width, height }, ignoreHTTPSErrors: true });
+        const context = await browser.newContext({ viewport: { width, height }, ignoreHTTPSErrors: true, ...(signedIn && { storageState: session }) });
         const page = await context.newPage();
-        const result = { page: path_, browser: name, size, ...await checkPage(page, base + path_) };
-        await mustRun(browser, name, result);
+        const result = { page: path_, signedIn, browser: name, size, ...await checkPage(run, page, base + path_, { AxeBuilder, accessibility: config.accessibility }) };
+        await mustRun(browser, name, !result.problems.some(({ check }) => check === 'loading'));
+        if (signedIn) {
+          // The sign-in page itself would pass, and the page was never seen.
+          const form = placeOf(base + config.signIn.path);
+          if (placeOf(page.url()) === form && placeOf(base + path_) !== form) {
+            throw new Error(`${path_} led back to the sign-in page in ${name}, although the sign-in worked: the app did not accept the session in a new window`);
+          }
+        }
         if (result.problems.length) {
-          const file = fileName(results.length + 1, path_, name, size);
+          const file = fileName(results.length + 1, run.secrets.mask(path_), name, size);
           // A page that hangs may not let itself be photographed, and it has failed already.
-          await page.screenshot({ path: path.join(folder, file), timeout: 10000 }).then(() => { result.screenshot = file; }, () => {});
+          // A signed-in page can show the name of the account, also in a field.
+          const mask = signedIn ? [...[...run.secrets.values.values()].map((value) => page.getByText(value)), page.locator('input, textarea')] : [];
+          await page.screenshot({ path: path.join(folder, file), timeout: 10000, mask }).then(() => { result.screenshot = file; }, () => {});
         }
         results.push(result);
         await context.close();

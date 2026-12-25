@@ -46,15 +46,19 @@ const killTree = async (child, exited, since) => {
 };
 
 /** Starts a command, or a file with arguments, that ends with the run at the latest. */
-export const start = (run, command, { args, ...options } = {}) => {
+export const start = (run, command, { args, keep = 20000, ...options } = {}) => {
   run.signal.throwIfAborted();
   const since = Date.now();
   const child = spawn(command, args ?? [], {
     shell: !args, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...options,
   });
   let output = '';
+  let cut = false;
   for (const stream of [child.stdout, child.stderr]) {
-    stream.setEncoding('utf8').on('data', (text) => { output = (output + text).slice(-20000); });
+    stream.setEncoding('utf8').on('data', (text) => {
+      output += text;
+      if (output.length > 2 * keep) { output = output.slice(-keep); cut = true; }
+    });
   }
   child.stdin?.on('error', () => {});
   let ended = null;
@@ -67,16 +71,22 @@ export const start = (run, command, { args, ...options } = {}) => {
   let stopping;
   const stop = () => { stopping ??= child.pid ? killTree(child, exited, since) : Promise.resolve(); return stopping; };
   run.onEnd(stop);
+  // The last output can arrive after the exit, and a child that is left can hold the pipe open.
+  const written = async () => {
+    if (ended) await Promise.race([drained, sleep(500)]);
+    // Masked before anything is cut off, or a part of a value could stay. Where the start is gone
+    // already, a part can stand there.
+    return run.secrets.mask(output).slice(cut ? run.secrets.longest : 0);
+  };
   return {
     exited,
     stop,
     ended: () => ended,
     // It has nothing left to stop.
     release: () => { stopping = Promise.resolve(); },
-    // The last output can arrive after the exit, and a child that is left can hold the pipe open.
+    output: written,
     tail: async () => {
-      if (ended) await Promise.race([drained, sleep(500)]);
-      const lines = output.split(/\r?\n|\r/).filter((line) => line.trim()).slice(-TAIL_LINES).map((line) => line.slice(0, 500));
+      const lines = (await written()).split(/\r?\n|\r/).filter((line) => line.trim()).slice(-TAIL_LINES).map((line) => line.slice(0, 500));
       return lines.length ? `\nIts last output:\n${lines.map((line) => `  ${line}`).join('\n')}` : '\nIt printed nothing.';
     },
   };

@@ -214,10 +214,11 @@ PASS page errors
 PASS response status
 PASS loading
 FAIL sideways scroll: /orders, webkit, phone (+2 more)
+PASS accessibility, 4 below serious
 Report: .ui-check/20261225101530-3fa9c1/report.json
 ```
 
-A page fails when it throws an error that nothing catches, answers with a status of 400 or more, does not load within 30 seconds, or is more than one pixel wider than the window. The report and a screenshot of each failed page are in `.ui-check/` in the folder you ran it in, which git ignores. The first line ends in `with uncommitted changes` when your files differ from the commit. You run it by hand: the pipeline does not call it yet.
+A page fails when it throws an error that nothing catches, answers with a status of 400 or more, does not load within 30 seconds, is more than one pixel wider than the window, or has an [accessibility problem](#ui-check-accessibility). The report and a screenshot of each failed page are in `.ui-check/` in the folder you ran it in, which git ignores. The first line ends in `with uncommitted changes` when your files differ from the commit. You run it by hand: the pipeline does not call it yet.
 
 **The config** is `.claude/ui-check.json`:
 
@@ -240,8 +241,45 @@ A page fails when it throws an error that nothing catches, answers with a status
 | `pages` | required | the paths to open, each starting with one `/` |
 | `browsers` | all three | any of `chromium`, `firefox`, `webkit` |
 | `sizes` | `{"phone": [390, 844], "desktop": [1440, 900]}` | names, each with a width and a height |
+| `accessibility` | `{"failOn": "serious", "ignore": []}` | what fails the [accessibility check](#ui-check-accessibility) |
+| `signIn` | none | how to [sign in](#ui-check-sign-in) for the pages that need it |
+| `tests` | none | a command that runs [the project's own tests](#ui-check-own-tests) against the app |
 
-**New commands need your yes.** The script runs `build` and `serve` only when they are the same as in the copy of the config on `origin/<default branch>`, so a branch cannot bring commands of its own. The *Default branch* in the settings must also be the one your clone records for `origin`; if the clone records none, `git remote set-head origin --auto` sets it. When a command differs, the script names it and runs nothing, unless it gets `--new-commands`. The skill shows you the commands and asks first. That is also the case the first time, before the config is merged. What a command calls, such as a script in `package.json`, is not compared.
+<a id="ui-check-accessibility"></a>
+
+**Accessibility.** [axe](https://github.com/dequelabs/axe-core) checks each page, in each browser and size. A violation fails the check when its impact is at least `accessibility.failOn`: `minor`, `moderate`, `serious` or `critical`. The summary names the first rule and page, such as `FAIL accessibility: image-alt, /orders, chromium, phone (+4 more), 2 below serious`, and only counts the milder ones. `accessibility.ignore` lists ids of axe rules that never fail. The report lists all of them. axe finds only a part of the accessibility problems: a pass does not say that a page is accessible.
+
+<a id="ui-check-sign-in"></a>
+
+**Pages behind a sign-in.** Mark the page, and say how to sign in:
+
+```json
+{
+  "serve": "npm run preview -- --port {port}",
+  "pages": ["/", {"path": "/orders", "signedIn": true}],
+  "signIn": {
+    "path": "/login",
+    "fields": [
+      {"selector": "#email", "env": "UI_CHECK_USER"},
+      {"selector": "#password", "env": "UI_CHECK_PASSWORD"}
+    ],
+    "submit": "button[type=submit]",
+    "done": "#account-menu"
+  }
+}
+```
+
+`done` is a selector that exists only once signed in. The script signs in once per browser, and uses that session for the `signedIn` pages only. If `done` does not appear within 30 seconds, the check could not run, and that is exit code 1.
+
+- **Use a test account only**, one that opens nothing of value.
+- The config names environment variables and never holds a value. **Set them for the app that starts the sessions**, such as the Claude desktop app or the terminal that runs `claude`, and restart it afterwards: a session sees only what that app had when it started.
+- The values are not passed to `build`, `serve`, `tests` or the browsers. In everything the script writes, `[hidden]` stands in their place. It takes no screenshot while signing in, and covers the values and all input fields in those of signed-in pages.
+
+<a id="ui-check-own-tests"></a>
+
+**The project's own tests.** `tests` runs once after the pages, while the app is up, with the app's address in the environment variable `BASE_URL`. An exit code other than 0 fails the check. Its output is in `tests.log` in the report folder. The tests use the project's own Playwright, if they need one, so install its browsers yourself.
+
+**New commands need your yes.** The script runs `build`, `serve` and `tests` only when they are the same as in the copy of the config on `origin/<default branch>`, so a branch cannot bring commands of its own. The same goes for the environment variables that `signIn` names, because their values are typed into the branch's pages. The *Default branch* in the settings must also be the one your clone records for `origin`; if the clone records none, `git remote set-head origin --auto` sets it. When a command or a variable differs, the script names it and runs nothing, unless it gets `--new-commands`. The skill shows you what differs and asks first. That is also the case the first time, before the config is merged. What a command calls, such as a script in `package.json`, is not compared.
 
 **The browsers** are installed by the first run, in `~/.agent-pipeline/ui-check/`, at versions the plugin pins. They take several hundred MB, about 900 on Windows. The folder that Playwright shares between projects is not used. A plugin update can pin a new version, which gets a folder of its own; you can delete the older `tools-…` folders. On Linux, a browser may need system libraries: the error then says which.
 
@@ -249,12 +287,13 @@ A page fails when it throws an error that nothing catches, answers with a status
 |---|---|
 | `0` | every check passed |
 | `2` | a check failed |
-| `1` | the check could not run, and the reason is on stderr: for example a mistake in the config, an app that never answered, or a browser that could not start |
+| `1` | the check could not run, and the reason is on stderr: for example a mistake in the config, an app that never answered, a sign-in that failed, or a browser that could not start |
 
 **Limits:**
 
 - WebKit is close to Safari, but it is not iOS. The phone size is a small window, not a phone: no touch, and no `viewport` meta tag. Check what needs a real device by hand.
-- It sees each page as it loads, without a sign-in and without a click.
+- It sees each page as it loads, without a click.
+- The sign-in is one form on the app's own page: no sign-in through another site (OAuth, SSO), no one-time code, and one account. The session must be in cookies, local storage or IndexedDB: one in session storage does not reach the pages. A `signedIn` page that leads back to the sign-in page is exit code 1, not a pass. WebKit does not keep a `Secure` cookie from `http://localhost`, so there an app that sets one needs an `https` URL, or no `Secure` in this mode.
 - A page that hides its overflow with `overflow-x: hidden` can still count as too wide.
 - The app must take its port from `{port}` or `PORT`. One that needs a database or other services needs a start script of its own.
 - If the script itself is killed outright, the app can keep running.
@@ -406,7 +445,7 @@ agents/           spec-reviewer.md, code-reviewer.md, security-reviewer.md, cons
 hooks/            hooks.json, guard-commit.mjs, allow-scripts.mjs
 scripts/          danger-check.mjs, claim.mjs, body-check.mjs, ui-gate.mjs, ui-check.mjs, merge-settings.mjs, split-claude-md.mjs,
                   and path-rules.mjs, which danger-check.mjs and ui-gate.mjs share
-scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, pages.mjs, and the pinned versions in tools/
+scripts/ui-check/ the parts of ui-check.mjs: config.mjs, tools.mjs, app.mjs, sign-in.mjs, pages.mjs, and the pinned versions in tools/
 tests/            for the scripts, the hooks and the permission rules: node --test tests/
 templates/        agent-pipeline.md, settings.json, ruleset.json, labels.json, claude-md-section.md, ISSUE_TEMPLATE/,
                   verify-after-deploy-field.yml, human-check.yml

@@ -3,6 +3,7 @@
   "description": "The pinned tools of scripts/ui-check.mjs, which installs them outside the plugin's folder",
   "private": true,
   "dependencies": {
+    "@axe-core/playwright": "4.13.0",
     "playwright": "1.66.1"
   }
 }
