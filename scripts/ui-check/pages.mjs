@@ -70,6 +70,12 @@ const checkPage = async (run, page, url, { AxeBuilder, accessibility }) => {
   return { status, problems, notes };
 };
 
+// Where an address leads, also in an app that keeps its routes after a #.
+const placeOf = (url) => {
+  const { pathname, hash } = new URL(url);
+  return pathname.replace(/\/+$/, '') + (hash.startsWith('#/') ? hash.replace(/\?.*/, '') : '');
+};
+
 const fileName = (number, ...parts) =>
   `${[String(number).padStart(3, '0'), ...parts.map((part) => part.replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'root')].join('-')}.png`;
 
@@ -102,6 +108,13 @@ export const checkPages = async (run, { playwright, AxeBuilder, config, base, se
         const page = await context.newPage();
         const result = { page: path_, signedIn, browser: name, size, ...await checkPage(run, page, base + path_, { AxeBuilder, accessibility: config.accessibility }) };
         await mustRun(browser, name, !result.problems.some(({ check }) => check === 'loading'));
+        if (signedIn) {
+          // The sign-in page itself would pass, and the page was never seen.
+          const form = placeOf(base + config.signIn.path);
+          if (placeOf(page.url()) === form && placeOf(base + path_) !== form) {
+            throw new Error(`${path_} led back to the sign-in page in ${name}, although the sign-in worked: the app did not accept the session in a new window`);
+          }
+        }
         if (result.problems.length) {
           const file = fileName(results.length + 1, run.secrets.mask(path_), name, size);
           // A page that hangs may not let itself be photographed, and it has failed already.

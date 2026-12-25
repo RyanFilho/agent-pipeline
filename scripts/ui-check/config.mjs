@@ -118,7 +118,8 @@ export const readConfig = () => {
 
 /**
  * Refuses a command that is not the one on the default branch: a lane runs this script without a
- * prompt, so a branch must not be able to bring commands of its own.
+ * prompt, so a branch must not be able to bring commands of its own. The same goes for a variable of
+ * the sign-in: its value is typed into a page of the branch, which could send it anywhere.
  */
 export const refuseNewCommands = (config) => {
   let settings = '';
@@ -143,11 +144,18 @@ export const refuseNewCommands = (config) => {
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch { /* no copy that can be read, so every command is new */ }
   const changed = COMMANDS.filter((name) => config[name] !== known?.[name]);
-  if (!changed.length) return;
+  const variables = (from) => {
+    const fields = from?.signIn?.fields;
+    return Array.isArray(fields) ? fields.map((field) => field?.env) : [];
+  };
+  const added = [...new Set(variables(config))].filter((name) => !variables(known).includes(name));
+  if (!changed.length && !added.length) return;
+  const what = [...changed, ...(added.length ? ['the variables of "signIn"'] : [])].join(' and ');
   throw new Error([
-    known ? `${CONFIG}: ${changed.join(' and ')} not the same as on origin/${branch}. Nothing was run.`
-      : `${CONFIG}: no copy on origin/${branch} to compare ${changed.join(' and ')} with. Nothing was run.`,
+    known ? `${CONFIG}: ${what} not the same as on origin/${branch}. Nothing was run.`
+      : `${CONFIG}: no copy on origin/${branch} to compare ${what} with. Nothing was run.`,
     ...changed.map((name) => `  ${name}: ${config[name] === undefined ? '(removed)' : JSON.stringify(config[name])}`),
+    ...(added.length ? [`  "signIn" would type the value of ${added.join(', ')} into a page`] : []),
     'A person who has read them can allow them with --new-commands.',
   ].join('\n'));
 };

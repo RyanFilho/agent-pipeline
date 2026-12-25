@@ -17,6 +17,7 @@ const newPage = (context) => async () => {
     goto: async (url) => {
       at = url;
       const response = await fetch(url, { headers: context.cookie ? { cookie: context.cookie } : {} });
+      at = response.url;
       text = await response.text();
       if (text.includes('hangs')) throw Object.assign(new Error('page.goto: Timeout 30000ms exceeded.'), { name: 'TimeoutError' });
       const error = text.match(/error:(.*)/);

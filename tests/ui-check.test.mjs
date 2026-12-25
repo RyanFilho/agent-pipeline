@@ -26,7 +26,13 @@ const PAGES = { '/login': '#user #password #go', '/env': 'error:env ' + (process
   '/': 'fine', '/error': 'error:boom', '/wide': 'wide:2', '/almost': 'wide:1', '/hangs': 'hangs', '/away': 'away' };
 if (mode === 'exits') setTimeout(() => process.exit(3), 100);
 else http.createServer((request, response) => {
-  if (request.url === '/dies') process.exit(4);
+  if (request.url === '/dies') {
+    if (mode !== 'lingers') process.exit(4);
+    // As under a wrapper, which ends a moment after the app.
+    setTimeout(() => process.exit(4), 700);
+    return request.socket.destroy();
+  }
+  if (request.url === '/back') return response.writeHead(302, { location: '/login' }).end();
   if (request.url === '/stuck') return;
   if (request.method === 'POST') {
     let body = '';
@@ -225,6 +231,32 @@ describe('ui-check', { concurrency: 6 }, () => {
     }));
   });
 
+  test('a signed-in page that leads back to the sign-in is an error, and not a pass', async (t) => {
+    const at = project(t, { signIn: SIGN_IN, pages: ['/back', { path: '/login', signedIn: true }, { path: '/back', signedIn: true }], browsers: ['webkit'] });
+    refuses(await run(at, [], ACCOUNT), /^ui-check: \/back led back to the sign-in page in webkit/);
+    await leavesNothing(at, 1);
+    // Without the last one, both are fine: one is not signed in, and the other is the sign-in page.
+    write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, pages: at.config.pages.slice(0, 2) }));
+    assert.equal((await run(at, [], ACCOUNT)).status, 0);
+  });
+
+  test('a branch cannot name a variable that the default branch does not', async (t) => {
+    const at = project(t, { signIn: SIGN_IN, pages: [{ path: '/private', signedIn: true }], browsers: ['chromium'] });
+    const set = (signIn) => write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, signIn: { ...SIGN_IN, ...signIn } }));
+    const [user, password] = SIGN_IN.fields;
+    set({ fields: [user, { ...password, env: 'OTHER_SECRET' }] });
+    // It is refused before the variable is looked at, set or not.
+    for (const more of [{}, { OTHER_SECRET: ACCOUNT.UI_PASSWORD }]) {
+      const result = await run(at, [], { ...ACCOUNT, ...more });
+      refuses(result, /the variables of "signIn" not the same as on origin\/main[^]*would type the value of OTHER_SECRET into a page[^]*--new-commands/);
+      assert.ok(!result.stderr.includes('p&ss'));
+    }
+    await leavesNothing(at, 0);
+    assert.equal((await run(at, ['--new-commands'], { ...ACCOUNT, OTHER_SECRET: ACCOUNT.UI_PASSWORD })).status, 0);
+    set({ fields: [password, user] });
+    assert.equal((await run(at, [], ACCOUNT)).status, 0);
+  });
+
   test('a variable that is not set is named, and nothing starts', async (t) => {
     const at = project(t, { signIn: SIGN_IN, pages: [{ path: '/private', signedIn: true }] });
     for (const UI_PASSWORD of [undefined, '']) {
@@ -240,11 +272,11 @@ describe('ui-check', { concurrency: 6 }, () => {
       const page = await fetch(process.env.BASE_URL + '/');
       fs.appendFileSync(process.argv[3], 'ran\\n');
       console.log(await page.text(), process.env.PLAYWRIGHT_BROWSERS_PATH ?? 'no path');
-      if (process.argv[2] === 'dies') await fetch(process.env.BASE_URL + '/dies').catch(() => {});
+      if (['dies', 'lingers'].includes(process.argv[2])) await fetch(process.env.BASE_URL + '/dies').catch(() => {});
       if (process.argv[2] !== 'pass') process.exit(3);`;
     const cases = { pass: [0, 'PASS own tests'], fail: [2, 'FAIL own tests: ended with exit code 3, see .ui-check/'] };
-    await Promise.all(['pass', 'fail', 'dies'].map(async (how) => {
-      const at = project(t);
+    await Promise.all(['pass', 'fail', 'dies', 'lingers'].map(async (how) => {
+      const at = project(t, {}, how === 'lingers' ? how : 'works');
       const ran = path.join(at.outside, 'ran.txt');
       write(at.dir, 'own.mjs', own);
       write(at.dir, '.claude/ui-check.json', JSON.stringify({ ...at.config, tests: `"${process.execPath}" own.mjs ${how} "${ran}"` }));
@@ -252,7 +284,7 @@ describe('ui-check', { concurrency: 6 }, () => {
       const result = await run(at, ['--new-commands'], { PLAYWRIGHT_BROWSERS_PATH: 'somewhere' });
       assert.equal(fs.readFileSync(ran, 'utf8'), 'ran\n');
       await leavesNothing(at, 1);
-      if (how === 'dies') { refuses(result, /"serve" ended with exit code 4 during "tests"/); return; }
+      if (!cases[how]) { refuses(result, /"serve" ended with exit code 4 during "tests"/); return; }
       assert.equal(result.status, cases[how][0], result.stderr);
       assert.ok(result.stdout.includes(`\nPASS accessibility\n${cases[how][1]}`), result.stdout);
       const { folder, tests } = reportOf(at, result);

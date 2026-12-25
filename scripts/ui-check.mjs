@@ -6,8 +6,8 @@
 //   node ui-check.mjs [--new-commands]
 //
 // It reads .claude/ui-check.json from the working directory: see ui-check/config.mjs for its fields.
-// The commands come only from that file, and must be those on the default branch. `--new-commands`
-// lifts that, for a person who has read them.
+// The commands come only from that file, and must be those on the default branch, and so must the
+// environment variables that the sign-in uses. `--new-commands` lifts that, for a person who has read them.
 //
 //   UI check: FAIL on <sha>
 //   PASS page errors
@@ -24,6 +24,7 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { runToEnd, serveApp, start } from './ui-check/app.mjs';
 import { readConfig, refuseNewCommands } from './ui-check/config.mjs';
 import { CHECKS, checkPages } from './ui-check/pages.mjs';
@@ -75,6 +76,8 @@ const runTests = async (command, { env, base, server, folder }) => {
   delete own.PLAYWRIGHT_BROWSERS_PATH;
   const child = start(run, command, { env: own, keep: 5e6 });
   const { ok, how } = await child.exited;
+  // The tests can fail a moment before the end of the app is seen.
+  if (!ok) await Promise.race([server.exited, sleep(2000)]);
   const log = `${folder}/tests.log`;
   fs.writeFileSync(log, await child.output());
   if (!ok && server.ended()) throw new Error(`"serve" ${server.ended().how} during "tests".${await server.tail()}`);
@@ -92,8 +95,11 @@ const check = async (run, args) => {
   if (args.some((arg) => arg !== '--new-commands')) throw new Error('usage: node ui-check.mjs [--new-commands]');
   checkNode();
   const config = readConfig();
-  run.secrets = takeSecrets(config);
+  // First, because the next line takes the variables that the config names out of the environment.
+  // Without the one that keeps Windows from running programs in the working directory, a branch's own
+  // git.exe would run.
   if (!args.length) refuseNewCommands(config);
+  run.secrets = takeSecrets(config);
   const env = { ...process.env };
   const { playwright, AxeBuilder } = await loadTools(run);
 
