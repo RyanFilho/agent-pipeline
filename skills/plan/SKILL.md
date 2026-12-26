@@ -135,7 +135,7 @@ Then, for each number you hold:
 2. Read its sub-issues, before you check or change anything else:
 
    ```bash
-   gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
+   gh api repos/<owner>/<repo>/issues/<n>/sub_issues --paginate --jq "[.[] | {number, state}]"
    ```
 
    **If one is `open`, `<n>` is a parent**: do not edit its body, do not split it again, and add no label. Remove `ready-for-agent`, `plan-approved`, `needs-info` and `ui-check` if present, release the claim, and tell the user which sub-issues are open and that those are what gets built. Then go on to the next number.
