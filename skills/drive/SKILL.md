@@ -303,7 +303,7 @@ Otherwise the row does not match: go on down the table.
 - **`subIssues`:** here an open one reads `open`, in lower case:
 
   ```bash
-  gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
+  gh api repos/<owner>/<repo>/issues/<n>/sub_issues --paginate --jq "[.[] | {number, state}]"
   ```
 
 - **`--add-blocked-by <blocker>`:** two calls, where `<id>` is what the first one prints:

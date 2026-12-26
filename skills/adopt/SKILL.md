@@ -167,7 +167,7 @@ Work in a worktree, so the user's checkout is untouched: call `EnterWorktree` wi
    - For each issue with a match, run both commands. Leave it out if it has a sub-issue whose `state` is `open`: a parent is never built itself. Leave it out too if the second prints anything but `FREE`, or fails, and name those issues in one line as held, or as not readable:
 
      ```bash
-     gh api repos/<owner>/<repo>/issues/<n>/sub_issues --jq "[.[] | {number, state}]"
+     gh api repos/<owner>/<repo>/issues/<n>/sub_issues --paginate --jq "[.[] | {number, state}]"
      node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>
      ```
    - Show the rest with number, title and matching files, and ask which ones get the label. Label only those the user confirms:
