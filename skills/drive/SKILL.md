@@ -456,7 +456,7 @@ Plan and implement lanes are sessions, started with the session tool. Set every 
 
 Leave `permission_mode` and `model` unset, so the lane inherits this session's. `use_worktree: true` is required: from a plain checkout the default shares this folder, and a lane there would switch the user's checkout.
 
-**If the tool refuses a start**, whatever the reason, such as `use_worktree` or too many sessions running, do not start the lane here; [release](#claims) a claim you took only for this lane, and tell the user. Do not try it again in the same pass, only on a later one. If nothing else is in flight, end here with [the pass's table](#talking-to-the-user) instead of [repeating](#repeat): the user runs this command again.
+**If the tool refuses a start**, whatever the reason, such as `use_worktree` or too many sessions running, do not start the lane here; [release](#claims) a claim you took only for this lane, change no label yourself, and tell the user. Do not try it again in the same pass, only on a later one. If nothing else is in flight, end here with [the pass's table](#talking-to-the-user) instead of [repeating](#repeat): the user runs this command again.
 
 If the tool can only propose the lane as a card, say in one line that the user starts it from there.
 
@@ -503,19 +503,24 @@ List what waits on the developer in [the pass's table](#talking-to-the-user). Wi
 
 Ticket mode only. [Without a session tool](#without-a-session-tool), claim nothing and start no lane: the user plans by hand. With several tickets, each gets its own plan lane, in the order the user gave. The [slots](#slots) cover plan and implement lanes together: a plan lane counts while it is working, and stops counting when it reports. Start the next one as a slot frees up.
 
-Claim the issue before you change a label or start the lane:
+Claim the issue before you start the lane or change a label:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" take <n>
 ```
 
-On anything but `MINE`, start nothing and follow [Claims](#claims). The claim stays while the plan or its questions wait on the user. On `MINE`, take the issue out of the backlog while it is planned:
+On anything but `MINE`, start nothing and follow [Claims](#claims). The claim stays while the plan or its questions wait on the user.
+
+On `MINE`, [start the plan lane](#starting-a-lane). If the lane whose last report on this ticket is `PLAN BLOCKED` is still there, do not start a second one: send it `Answers on #<n>: plan it again from the start, and report again.`
+
+Only once the lane is started, proposed as a card, or messaged, take the issue out of the backlog while it is planned:
 
 ```bash
 gh issue edit <n> --remove-label ready-for-agent --remove-label needs-info
 ```
 
-Then start the plan lane. If the lane whose last report on this ticket is `PLAN BLOCKED` is still there, do not start a second one: send it `Answers on #<n>: plan it again from the start, and report again.`
+- **The start was refused:** do not run it. The ticket keeps the labels it had, and [the refusal](#starting-a-lane) says what else to do.
+- **The command fails:** leave the lane running, and run the command again before you act on the lane's report.
 
 When it reports:
 
