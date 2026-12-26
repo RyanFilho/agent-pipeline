@@ -438,7 +438,7 @@ This applies only to issues you hold, and to a `FREE` one with [a branch the lea
 - **The plan lane reported `PLAN QUESTIONS` and the user has not answered:** it waits on the user. Ask again with the other stops, and start nothing for it.
 - **The plan lane's last report is `PLAN BLOCKED`, and the ticket is on the *Plan* row:** its wait is over. You released its claim, so this holds although the ticket is `FREE`. Go to [Plan](#1-plan), which claims it and uses that lane again.
 - **An implement lane is gone, or stopped without a report:** claim it to build as in [Implement](#3-implement), which changes nothing if you already did, and start it again, as `/agent-pipeline:implement <n> resume claim <id>` when a branch exists.
-- **A plan lane is gone, or stopped without a report:** start a new one, unless the ticket carries `needs-approval`, has a `## Plan` comment, and no newer comment asks for changes. That plan is finished: go to [Approval](#2-approval). Both the `## Plan` and the newer comment count only when the signed-in user wrote them, read as in Approval.
+- **A plan lane is gone, or stopped without a report, and the issue is on the *Plan* or *Approval* row:** start a new one, unless the ticket carries `needs-approval`, has a `## Plan` comment, and no newer comment asks for changes. That plan is finished: go to [Approval](#2-approval). Both the `## Plan` and the newer comment count only when the signed-in user wrote them, read as in Approval. On the *Implement* row the plan is approved and its lane was archived on purpose: never start a plan lane there, also while the issue waits for a slot or its area.
 
 ## Starting a lane
 
