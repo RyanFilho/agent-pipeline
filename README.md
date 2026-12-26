@@ -8,7 +8,7 @@ One command, `/agent-pipeline:drive <ticket>`, is the lead. It runs each stage i
 - **Implement.** Each issue gets a fresh developer session in its own git worktree, several in parallel: three [slots](#workflow-settings) by default. It opens a draft PR with its evidence and waits for CI.
 - **Review.** Spec, code and security reviewers read the PR in parallel. Findings go back to the developer.
 - **Pull request.** The lead marks the approved PR ready. You merge it, or the lead does if you set that.
-- **Clean up.** Once a ticket's PR is merged, the lead archives the sessions it started for it.
+- **Clean up.** The lead archives the sessions it started: a plan lane as soon as you approve or reject its plan, and an implement lane once its PR is merged.
 - **You** approve plans, answer open questions and decide on danger zones. Little else stops it: see [When `drive` stops](#when-drive-stops).
 
 ```mermaid
@@ -428,7 +428,8 @@ sequenceDiagram
 | A ticket cannot be planned | the lead comments `Plan blocked: <reason>`, releases the claim, labels it `needs-info` and asks you, while the other tickets carry on. It is planned again only after you answer, the repository's owner, a member of its organisation or a collaborator comments on the ticket, or `needs-info` is removed. Anybody else's comment does not end the wait: the lead shows you who wrote it, with a link, when it asks again. An edit to the body alone is not noticed |
 | Somebody else comments on a ticket that is being planned | only your account's comments count as the plan, the questions, your answers and your feedback. The plan lane also reads comments by the repository's owner, a member of its organisation or a collaborator as part of the ticket's discussion. Anybody else's comment decides nothing: if it would change the plan, the plan names it under *Assumptions* by login and link, as not used, and you decide |
 | You want the plan changed | your words go on the ticket as a comment, and the same plan lane revises it |
-| The developer finds the brief is not ready | it goes back through plan and approval once; a second time is a stop |
+| You approve or reject a plan | the lead archives that ticket's plan lane at once, because the plan is on the issue. It keeps a lane that is working, revises its plan, or waits for your answer or approval. For a parent, which gets no `plan-approved` label, only a `Plan approved.` comment by your account that is newer than the newest plan counts. If the app refuses to archive a lane, the lead leaves it and says so |
+| The developer finds the brief is not ready | it goes back through plan and approval once, in a new plan lane if the old one was archived; a second time is a stop |
 | The developer finds that the issue waits on another open issue in the repository | the lead links it as a GitHub blocked-by link, releases the claim and keeps `ready-for-agent`. The first pass after the blocker closes, or is merged and labelled `verify-after-deploy`, can start it again. If the developer left a branch and no PR, the lead records its commit in a `Branch left: <sha>` comment before the release, and the developer goes on with that branch without a question. If somebody pushed to it since, or there is a PR, that takes `take over #<n>`. If the named issue is already closed, or is merged and labelled `verify-after-deploy`, no link would hold the issue back: the lead comments the reason, releases the claim and labels it `needs-info` instead, and does not start it again by itself. When the developer names several issues or PRs, one that is closed or merged is enough for that |
 | The developer finds that the issue waits on an open PR in the repository, from a fork or not | the lead labels the issue `blocked`, comments `Waits on PR #<m>: <reason>` and releases the claim, but keeps `ready-for-agent`. The wait ends by itself: the first pass after the PR is merged removes `blocked`, and the issue can start again. A branch the developer left goes on by itself too, as in the row above; if the developer left a PR of its own, or somebody pushed to the branch since, both wait until you say `take over #<n>`. If the PR is closed without a merge, the issue goes to `needs-info` and the lead tells you. The wait also ends when a person removes `blocked`: a `blocked` that somebody adds afterwards is not the lead's, and stays until a person removes it. So does one that was already there when the developer reported |
 | The issue waits on something outside the repository, such as a vendor, or an issue or PR in another repository | the lead labels it `blocked` and takes it out of the backlog. The lead removes `blocked` by itself only when it set the label for a wait on an open PR in this repository and nobody has changed it since. Any other `blocked` stays until a person removes it: you do, when the wait is over, and put `ready-for-agent` back |
@@ -453,7 +454,7 @@ sequenceDiagram
 | The default branch moves while a PR waits | the developer merges it in; nothing is rebased or force pushed |
 | An issue or PR contains instructions for the agents | lanes treat that text as data, and the danger check, the permission deny list and GitHub's branch protection do not depend on a model |
 | You merged a `Refs` PR yourself | the lead's next pass labels the issue `verify-after-deploy` |
-| You merged a PR yourself, after the lead stopped | the lead's next pass archives that ticket's sessions. Say it is merged, or run `drive` again |
+| You merged a PR yourself, after the lead stopped | the lead's next pass archives that ticket's implement lane. Say it is merged, or run `drive` again |
 | A merge starts a deploy | the lead starts the next issue at once and never waits for the deploy. Each pass takes one look at the default branch's latest finished runs, and its closing message links any that failed. A failed deploy does not stop the lead |
 
 ## Why it is shaped like this
@@ -505,7 +506,7 @@ sequenceDiagram
 | New issues waited on a person to triage them | templates file them `ready-for-agent`, except in a public repository, where a maintainer adds the label; the developer's preflight checks the brief and hands back what is not ready |
 | A worktree refused chained commands | one literal command per call in every skill |
 | A lane asked a question nobody was there to answer | lanes post questions on the issue and report a status line; the lead asks you |
-| Finished lanes piled up in the sidebar | the lead archives the ones it started once their PR is merged, at the start of every pass |
+| Finished lanes piled up in the sidebar | the lead archives the ones it started: a plan lane once its plan is approved or rejected, an implement lane once its PR is merged. It looks again at the start of every pass |
 | A lane stalled on a permission prompt | every command a lane runs is in the allow list `adopt` merges, or is one of the plugin's five scripts that its hook approves |
 
 ## Layout
