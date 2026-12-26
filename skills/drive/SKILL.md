@@ -278,7 +278,7 @@ A PR names an issue when its body has `#<n>` not followed by another digit; a br
 | `plan-approved`, or backlog mode, or `ready-for-agent` [without a session tool](#without-a-session-tool) | [Implement](#3-implement) |
 | anything else, `needs-info` included | [Plan](#1-plan) |
 
-A sub-issue is planned with its parent, never by itself: if one lacks `plan-approved`, its parent's plan is not approved yet, so go to [Approval](#2-approval) for the parent. [Without a session tool](#without-a-session-tool), `ready-for-agent` counts as approved here too.
+A sub-issue is planned with its parent, never by itself: if one lacks `plan-approved`, its parent's plan is not approved yet, so go to [Approval](#2-approval) for the parent. The exception is a sub-issue that [went back to planning](#in-flight-or-stale) after its approval: it is planned by itself, so go to [Plan](#1-plan) for it. [Without a session tool](#without-a-session-tool), `ready-for-agent` counts as approved here too.
 
 ### Blockers and sub-issues
 
@@ -429,7 +429,9 @@ On anything but `MINE`, change nothing and follow [Claims](#claims).
 
 Without a session tool there are no lanes to list: follow [that section](#without-a-session-tool) instead of this one.
 
-This applies only to issues you hold, and to a `FREE` one with [a branch the lead left](#a-branch-the-lead-left): a missing lane on any other issue is not a dead lane, but somebody else's. Check it before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`.
+This applies only to issues you hold, and to a `FREE` one with [a branch the lead left](#a-branch-the-lead-left): a missing lane on any other issue is not a dead lane, but somebody else's. Check it before you act on a *Plan*, *Approval* or *Implement* row, on every pass: with several tickets, some are planned while others are built. List the sessions this one started, and find the issue's lane, `plan-<n>` or `dev-<n>`; for a sub-issue whose plan is not approved, its parent's `plan-<n>`. An archived lane counts as gone: never send it a message, and never reopen it.
+
+**A sub-issue went back to planning** when it lacks `plan-approved`, but the signed-in user's `Plan approved.` comment is on it, read as in [Approval](#2-approval), or this session started a `plan-<n>` for the sub-issue itself. Its lane is then its own `plan-<n>`, not its parent's, and if that one is gone the new lane is for the sub-issue.
 
 - **The issue is `FREE` with a branch the lead left:** none of the points below apply yet. Take it through *Choose* and the claim in [Implement](#3-implement) first. If *Choose* drops it, for example because a blocker still counts, neither claim nor start it. Only `MINE` leads to [its lane](#a-branch-to-go-on-with).
 - **The lane is working:** wait for its report, whatever the labels say. Never start a second lane for the issue, and never show a plan that its lane is still revising.
@@ -550,9 +552,9 @@ With several tickets, label each one `needs-approval` as its plan arrives, and w
 
 Label the ticket `needs-approval` and stop. When the user answers, check that `node "${CLAUDE_PLUGIN_ROOT}/scripts/claim.mjs" show <n>` still prints `MINE` before you write anything.
 
-- **Approved:** post `Plan approved. Danger zones approved: <names, or none>.` as a comment on every issue the plan builds. Then, on each: `gh issue edit <n> --remove-label needs-approval --add-label plan-approved --add-label ready-for-agent`. A parent gets only the comment and loses `needs-approval`.
+- **Approved:** post `Plan approved. Danger zones approved: <names, or none>.` as a comment on every issue the plan builds. Then, on each: `gh issue edit <n> --remove-label needs-approval --add-label plan-approved --add-label ready-for-agent`. A parent gets only the comment and loses `needs-approval`. Then [archive the ticket's plan lane](#6-archive-finished-lanes), before you start any implement lane.
 - **Changes wanted:** post the user's words as a comment on the ticket and send the lane `Feedback on #<n>: revise, and report again.`
-- **Rejected:** [release](#claims) it, then label it `deferred`, remove `needs-approval`, and stop.
+- **Rejected:** [release](#claims) it, then label it `deferred`, remove `needs-approval`, [archive its plan lane](#6-archive-finished-lanes), and stop.
 
 ## 3. Implement
 
@@ -794,21 +796,35 @@ If `mergeStateStatus` is `BEHIND` or `DIRTY`, send the developer `PR #<m> is beh
 
 ## 6. Archive finished lanes
 
-Do this at the start of every pass, even when the work set is empty, and again after you merge a PR or close a parent. With *Merge* `human` the user merges after you stopped, and the issue then leaves the work set, so start from the sessions and not from the issues.
+Do this at the start of every pass, even when the work set is empty, and again after you merge a PR, close a parent, or write the approval or the rejection of a plan. With *Merge* `human` the user merges after you stopped, and the issue then leaves the work set, so start from the sessions and not from the issues.
 
 List this session's linked sessions and keep the ones **this session started** (`startedBy` is its own id). The issue is the number in the lane's name, `plan-<n>` or `dev-<n>`, or else the `#<n>` its title opens with. Then read what is finished:
 
 ```bash
-gh issue view <n> --json state,labels
+gh issue view <n> --json state,labels,subIssues
 gh pr list --state merged --limit 100 --json number,headRefName
 ```
+
+If `gh` rejects `subIssues` as unknown, use the call for an [older `gh`](#blockers-and-sub-issues).
 
 | Lane | Archive it when |
 |---|---|
 | Implement | the issue is closed or carries `verify-after-deploy`, **and** a merged PR's head has `/<n>-` |
-| Plan | the issue is closed or carries `verify-after-deploy` |
+| Plan | the issue is closed or carries `verify-after-deploy`; **or** its plan is settled: approved or rejected, as below |
 
-Archive each one with the session tool, with the reason `PR #<m> merged` or `#<n> closed`. Do not ask first: running this command is the user's go-ahead for the lanes it started, and an archived session can be reopened. Keep every other lane: one whose PR is open or was closed unmerged, and any session this one did not start.
+**A plan is settled** when one of these holds:
+
+- **Approved:** the issue carries `plan-approved`.
+- **Approved, for a parent:** an issue with sub-issues, open or closed, never gets that label. Read the login and the comments with the two calls in [Approval](#2-approval). Its plan is approved when a comment that starts with `Plan approved.` is newer than the newest one that opens `## Plan`. Both count only when their `author.login` is exactly that login. If either comment is missing, or the login or the comments cannot be read, it is not approved.
+- **Rejected:** the issue carries `deferred`.
+
+**Keep the plan lane all the same**, whatever the labels and comments say, while one of these holds. They can be left from an earlier round of planning:
+
+- it is working, or you sent it a message, such as feedback or answers, that it has not reported on yet
+- its last report is `PLAN QUESTIONS` or `PLAN BLOCKED`, and the issue is still open
+- its plan waits for approval: the issue is open and carries `needs-approval`, and no open PR [names it](#the-stage-of-an-issue). With such a PR the label is the danger stop, and the plan is settled
+
+Archive each finished lane with the session tool, and give the reason that applies: `PR #<m> merged`, `#<n> closed`, `#<n> waits on its deploy check`, `Plan for #<n> approved` or `Plan for #<n> rejected`. Do not ask first: running this command is the user's go-ahead for the lanes it started, and an archived session can be reopened. Keep every other lane: an implement lane whose PR is open or was closed unmerged, a plan lane whose plan is not settled, and any session this one did not start.
 
 If the tool refuses (the lane is working, pinned or open on screen) or the user declines, leave it, and say so in one line. Never stop or delete a session to get past a refusal. The next pass tries a refused lane again, but not one the user declined. Without a session tool, skip this step.
 
@@ -837,7 +853,7 @@ Under it, in backlog mode, name each issue you skipped because [somebody else ho
 
 Name each open PR from a fork (`isCrossRepository` `true`) whose body has `#<n>` for an issue in the work set, in one line: its number, its author's login and the issue. Say that the pipeline does not act on that PR, and that the user decides about it. It is not a stop: put no label or comment on the PR or the issue for it.
 
-Name the lanes you archived, in one line. When a PR waits on the user's merge, add that its lanes are archived on the next pass: they say it is merged, or run this command again.
+Name the lanes you archived, in one line. When a PR waits on the user's merge, add that its implement lane is archived on the next pass after the merge: they say it is merged, or run this command again.
 
 If the [one look](#one-look-at-the-default-branch) found a failed run on the default branch, name each workflow with its link, in one line.
 
