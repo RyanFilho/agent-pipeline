@@ -58,7 +58,8 @@ export const takeTurn = async (run) => {
     try { fs.utimesSync(path.join(folder, mine), now, now); } catch { /* the next one may work */ }
   }, ALIVE_MS);
 
-  const isBefore = (name) => numberOf(name) < number || (numberOf(name) === number && name < mine);
+  // One that still chooses has no number yet. It is waited for, but it may well come after this run.
+  const isBefore = (name) => !name.startsWith('choosing-') && (numberOf(name) < number || (numberOf(name) === number && name < mine));
   // Two looks: one that has chosen by the first one shows its number in the second one.
   const mustWait = () => others().some((name) => name.startsWith('choosing-')) || others().some(isBefore);
   let isTold = false;
