@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { git, plugin, repo, tempDir, write } from './helpers.mjs';
@@ -10,13 +11,14 @@ const windows = process.platform === 'win32';
 const SETTINGS = '## Repository\n\n- **Default branch:** `main`\n';
 
 // The app: it starts a child of its own, and notes both processes and its port in app.log, which is
-// outside the project. Its argument says how it behaves.
+// outside the project. Its argument says how it behaves. The child gets the path of app.log only to be
+// known by it: see isRunning.
 const APP = `
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 const [mode, log] = process.argv.slice(2);
-const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', log], { stdio: 'ignore' });
 fs.appendFileSync(log, process.pid + ' ' + child.pid + ' ' + process.env.PORT + '\\n');
 console.log('the app says hello');
 const USER = 'Ann <ann@example.com>', PASSWORD = 'p&ss "wörd" 1/2';
@@ -84,6 +86,7 @@ const project = (t, config = {}, mode = 'works') => {
   return {
     dir,
     outside,
+    log: path.join(outside, 'app.log'),
     config: all,
     sha: git(dir, 'rev-parse', 'HEAD').trim(),
     apps: () => lines('app.log').map((line) => line.split(' ').map(Number)),
@@ -107,15 +110,30 @@ const start = ({ dir, env }, args = [], { imports = [], ...more } = {}) => {
 };
 const run = (at, args, options) => start(at, args, options).done;
 
-const isRunning = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+// Whether an app that writes to `log`, or its child, still runs under this number. Windows soon gives
+// the number of an ended process to another program, so there the command line must have the path of
+// `log`. Only a clear "no" counts: a query that failed must not hide a process that is left.
+const isRunning = async (pid, log, powershell = POWERSHELL) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  if (!windows) return true;
+  // Compared in there, because the output would not keep every character of a path.
+  const query = `$ErrorActionPreference = 'Stop'; $line = (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine; `
+    + "if ($line -and $line.Contains($env:APP_LOG)) { 'yes' } else { 'no' }";
+  return new Promise((resolve) => {
+    execFile(powershell, ['-NoProfile', '-NonInteractive', '-Command', query], { windowsHide: true, timeout: 20000, env: { ...process.env, APP_LOG: log } },
+      (error, stdout) => resolve(Boolean(error) || stdout.trim() !== 'no'));
+  });
+};
 const until = async (condition, what) => {
-  for (let i = 0; i < 200; i++) { if (condition()) return; await sleep(50); }
+  const end = Date.now() + 60000;
+  do { if (await condition()) return; await sleep(50); } while (Date.now() < end);
   assert.fail(`waited too long: ${what}`);
 };
 // Every app that started is gone with its child, and every browser that started has ended.
 const leavesNothing = async (at, apps) => {
   assert.equal(at.apps().length, apps, 'apps started');
-  for (const [app, child] of at.apps()) await until(() => !isRunning(app) && !isRunning(child), 'the app and its child to stop');
+  for (const [app, child] of at.apps()) await until(async () => !await isRunning(app, at.log) && !await isRunning(child, at.log), 'the app and its child to stop');
   const count = (word) => at.browsers().filter((line) => line.startsWith(`${word} `)).length;
   assert.equal(count('end'), count('start'));
 };
@@ -130,6 +148,37 @@ const reportOf = ({ dir }, { stdout }) => {
 };
 
 describe('ui-check', { concurrency: 6 }, () => {
+  test('a number that Windows gave to another program is not the app', { skip: !windows }, async (t) => {
+    const at = project(t);
+    write(at.outside, 'app.log', `${process.pid} ${process.pid} 1\n`);
+    await leavesNothing(at, 1);
+    assert.equal(await isRunning(process.pid, at.log, path.join(at.outside, 'none.exe')), true, 'a query that failed');
+  });
+
+  test('an app and a child that still run are both found', { skip: !windows }, async (t) => {
+    const at = project(t);
+    const server = spawn(process.execPath, ['app.mjs', 'works', at.log], { cwd: at.dir, env: { ...at.env, PORT: '0' }, stdio: 'ignore' });
+    const ended = new Promise((resolve) => { server.on('close', resolve); });
+    let child;
+    try {
+      await until(() => at.apps().length, 'the app to start');
+      const [[app, itsChild]] = at.apps();
+      child = itsChild;
+      assert.deepEqual([await isRunning(app, at.log), await isRunning(child, at.log)], [true, true]);
+      process.kill(child);
+      await until(async () => !await isRunning(child, at.log), 'the child to stop');
+      assert.equal(await isRunning(app, at.log), true);
+      child = undefined;
+      server.kill();
+      await ended;
+      await leavesNothing(at, 1);
+    } finally {
+      if (child) process.kill(child);
+      server.kill();
+      await ended;
+    }
+  });
+
   test('all pages pass, in each browser at each size', async (t) => {
     const at = project(t, { pages: ['/', '/almost'] });
     const result = await run(at);
@@ -522,8 +571,35 @@ describe('ui-check', { concurrency: 6 }, () => {
     const pids = both[0].browsers().filter((line) => line.startsWith('speed ')).map((line) => line.split(' ')[3]);
     assert.equal(pids.length, 12);
     assert.deepEqual([new Set(pids.slice(0, 6)).size, new Set(pids.slice(6)).size, new Set(pids).size], [1, 1, 2], pids.join(' '));
-    assert.equal(results.filter(({ stderr }) => stderr === 'ui-check: another run measures speed on this machine: waiting for it to end.\n').length, 1);
+    // None waits when the first run has ended before the second one gets there.
+    const told = results.map(({ stderr }) => stderr).filter(Boolean);
+    assert.ok(told.length <= 1, told.join(''));
+    for (const line of told) assert.equal(line, 'ui-check: another run measures speed on this machine: waiting for it to end.\n');
     assert.deepEqual(fs.readdirSync(both[0].queue), []);
+  });
+
+  test('a run that only waits for another one to choose does not say that it waits', async (t) => {
+    const home = tempDir(t);
+    const queue = path.join(home, '.agent-pipeline/ui-check/speed-queue');
+    const other = `choosing-${process.pid}-abcdef`;
+    write(queue, other, '');
+    const script = `import { takeTurn } from ${JSON.stringify(pathToFileURL(path.join(plugin, 'scripts/ui-check/speed.mjs')).href)};
+      const leave = await takeTurn({ signal: new AbortController().signal, onEnd() {} });
+      console.log('its turn');
+      leave();`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    t.after(() => child.kill());
+    const result = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) child[name].setEncoding('utf8').on('data', (text) => { result[name] += text; });
+    const done = new Promise((resolve) => { child.on('close', resolve); });
+    await until(() => fs.readdirSync(queue).some((name) => name.startsWith('1-')), 'the run to choose');
+    // Longer than it sleeps between two looks.
+    await sleep(1500);
+    assert.deepEqual(result, { stdout: '', stderr: '' });
+    fs.rmSync(path.join(queue, other));
+    assert.equal(await done, 0, result.stderr);
+    assert.deepEqual(result, { stdout: 'its turn\n', stderr: '' });
+    assert.deepEqual(fs.readdirSync(queue), []);
   });
 
   test('a stale lock does not block, and waiting for a live one counts against the limit', async (t) => {
